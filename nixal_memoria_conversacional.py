@@ -237,17 +237,30 @@ class MemoriaConversacionalNixal:
     def _ler_persistencia_sem_lock(self) -> tuple[dict[str, Any] | None, str | None]:
         if self.caminho is None:
             return self._vazio(), None
+        descritor: int | None = None
         try:
             if self.caminho.is_symlink():
                 return None, "arquivo_de_memoria_e_link_simbolico"
-            with self.caminho.open("rb") as arquivo:
-                if not stat.S_ISREG(os.fstat(arquivo.fileno()).st_mode):
-                    return None, "arquivo_de_memoria_nao_regular"
+            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+            # Evita bloquear indefinidamente caso o caminho configurado seja FIFO
+            # ou outro arquivo especial; a memória aceita apenas arquivos regulares.
+            flags |= getattr(os, "O_NONBLOCK", 0)
+            descritor = os.open(self.caminho, flags)
+            if not stat.S_ISREG(os.fstat(descritor).st_mode):
+                return None, "arquivo_de_memoria_nao_regular"
+            with os.fdopen(descritor, "rb") as arquivo:
+                descritor = None
                 bruto = arquivo.read(self.MAX_ARQUIVO_BYTES + 1)
         except FileNotFoundError:
             return self._vazio(), None
         except OSError:
             return None, "arquivo_de_memoria_ilegivel"
+        finally:
+            if descritor is not None:
+                try:
+                    os.close(descritor)
+                except OSError:
+                    pass
 
         if len(bruto) > self.MAX_ARQUIVO_BYTES:
             return None, "arquivo_de_memoria_excede_limite"
