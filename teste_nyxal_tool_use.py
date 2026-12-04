@@ -17,8 +17,8 @@ from nixal_tool_use import (
 
 
 class TestFerramentasNyxal(unittest.TestCase):
+    @staticmethod
     def _consultar_notam_com_opener(
-        self,
         opener,
         localidades="SBSP",
         *,
