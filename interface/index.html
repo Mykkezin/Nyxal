@@ -2699,6 +2699,9 @@ html.nyxal-voice-only #nyxalVoiceSurface .nyxal-voice-sidepanel {
       playHudSound('click');
       document.getElementById(id).classList.add('hidden');
       setHologramReceded(false);
+      // Reinicia a janela de inatividade depois de fechar o último modal.
+      // scheduleNyxalPresenceHide() verifica se outro modal continua aberto.
+      scheduleNyxalPresenceHide();
     }
 
     function saveApiConfig() {

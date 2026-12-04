@@ -21,6 +21,15 @@ class TestNyxalVoiceConsole(unittest.TestCase):
         self.assertIn("new MutationObserver", self.console)
         self.assertIn("setInterval(tickClock, 1000)", self.console)
 
+    def test_presence_idle_hide_is_rescheduled_after_closing_a_modal(self):
+        start = self.html.index("function closeModal(id)")
+        end = self.html.index("function saveApiConfig()", start)
+        close_modal = self.html[start:end]
+        self.assertIn("setHologramReceded(false);", close_modal)
+        self.assertIn("scheduleNyxalPresenceHide();", close_modal)
+        self.assertIn("function nyxalModalIsOpen()", self.html)
+        self.assertIn("if (!container || nyxalPresenceIsBusy() || nyxalModalIsOpen()) return;", self.html)
+
     def test_autonomous_avatar_replaces_video_and_intercepts_image_requests(self):
         self.assertIn('id="nyxalCharacterSvg"', self.html)
         self.assertNotIn("<video", self.html.lower())
