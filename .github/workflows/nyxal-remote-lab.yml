@@ -167,10 +167,15 @@ jobs:
           mkdir -p "${RUNNER_TEMP}/nyxal-lab"
           cp -a experimento "${RUNNER_TEMP}/nyxal-lab/"
 
+      - name: Pull isolated Python runtime
+        run: docker pull python:3.12-slim
+
       - name: Execute experiment
         env:
           EXPERIMENT_ID: ${{ inputs.experiment_id }}
           EXPECTED_SHA: ${{ inputs.expected_sha }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           set -euo pipefail
 
@@ -179,7 +184,6 @@ jobs:
           import os
           import pathlib
           import resource
-          import signal
           import subprocess
           import sys
           import time
@@ -197,6 +201,9 @@ jobs:
 
           result_dir = lab_root / "resultado"
           result_dir.mkdir(parents=True, exist_ok=True)
+          # O container executa como UID não privilegiado e só recebe esta
+          # pasta gravável; o código candidato fica montado somente para leitura.
+          result_dir.chmod(0o777)
 
           stdout_path = result_dir / "stdout.log"
           stderr_path = result_dir / "stderr.log"
@@ -213,20 +220,6 @@ jobs:
 
           (lab_root / "home").mkdir(parents=True, exist_ok=True)
 
-          def limits() -> None:
-              resource.setrlimit(
-                  resource.RLIMIT_CPU,
-                  (timeout_seconds, timeout_seconds),
-              )
-              resource.setrlimit(
-                  resource.RLIMIT_AS,
-                  (1024 * 1024 * 1024, 1024 * 1024 * 1024),
-              )
-              resource.setrlimit(
-                  resource.RLIMIT_FSIZE,
-                  (16 * 1024 * 1024, 16 * 1024 * 1024),
-              )
-
           started = time.monotonic()
           return_code = None
           timed_out = False
@@ -236,26 +229,56 @@ jobs:
               with stdout_path.open("w", encoding="utf-8") as stdout, stderr_path.open(
                   "w", encoding="utf-8"
               ) as stderr:
+                  container_name = (
+                      "nyxal-lab-"
+                      + os.environ["GITHUB_RUN_ID"]
+                      + "-"
+                      + os.environ["GITHUB_RUN_ATTEMPT"]
+                  )
+                  comando = [
+                      "docker", "run", "--rm",
+                      "--name", container_name,
+                      "--network", "none",
+                      "--read-only",
+                      "--cap-drop=ALL",
+                      "--security-opt=no-new-privileges",
+                      "--pids-limit=64",
+                      "--memory=1g",
+                      "--cpus=1",
+                      "--user", "65534:65534",
+                      "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=64m",
+                      "--env", "HOME=/tmp",
+                      "--env", "PYTHONDONTWRITEBYTECODE=1",
+                      "--mount",
+                      "type=bind,src=" + str(lab_root / "experimento")
+                      + ",dst=/work/experimento,readonly",
+                      "--mount",
+                      "type=bind,src=" + str(result_dir)
+                      + ",dst=/work/resultado",
+                      "--workdir", "/work",
+                      "python:3.12-slim",
+                      "python", "-I", "/work/" + entrypoint,
+                  ]
                   process = subprocess.Popen(
-                      [
-                          sys.executable,
-                          "-I",
-                          str(entrypoint_path),
-                      ],
+                      comando,
                       cwd=str(lab_root),
                       stdin=subprocess.DEVNULL,
                       stdout=stdout,
                       stderr=stderr,
                       env=safe_env,
-                      start_new_session=True,
-                      preexec_fn=limits,
                   )
 
                   try:
                       return_code = process.wait(timeout=timeout_seconds + 5)
                   except subprocess.TimeoutExpired:
                       timed_out = True
-                      os.killpg(process.pid, signal.SIGKILL)
+                      subprocess.run(
+                          ["docker", "kill", container_name],
+                          capture_output=True,
+                          text=True,
+                          timeout=10,
+                          check=False,
+                      )
                       return_code = process.wait(timeout=10)
 
           except Exception as exc:
