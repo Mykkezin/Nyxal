@@ -145,6 +145,32 @@ def executar() -> None:
         assert resultado_execucao["requer_runner_isolado"] is True
         assert resultado_execucao["testes_python"][0]["arquivo"] == "teste_modulo.py"
 
+        # Um commit sem arquivo de teste não pode ser aprovado como se
+        # tivesse executado validação. O runner externo precisa cobrir o caso.
+        (repositorio / "modulo.py").write_text("VALOR = 2\n", encoding="utf-8")
+        subprocess.run(
+            ["git", "add", "modulo.py"],
+            cwd=repositorio,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        subprocess.run(
+            ["git", "-c", "user.name=Nyxal Test", "-c",
+             "user.email=teste@nyxal.local", "commit", "-q", "-m",
+             "altera apenas módulo"],
+            cwd=repositorio,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        sem_testes = coordenador.executar_testes_alterados()
+        assert sem_testes["estado"] == "validacao_sem_testes"
+        assert sem_testes["sucesso"] is False
+        assert sem_testes["execucao_local"] is False
+        assert sem_testes["requer_runner_isolado"] is True
+        assert sem_testes["testes_python"] == []
+
         # Um depósito sujo precisa ser reportado como sujo: sem isso o teste
         # não distingue "árvore limpa" de "git status falhou silenciosamente".
         (repositorio / "modulo.py").write_text("VALOR = 2\n", encoding="utf-8")
