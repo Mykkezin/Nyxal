@@ -86,6 +86,8 @@ class AdaptadorTTSKokoroNixOS:
         factory = self._pipeline_factory
         if factory is None:
             try:
+                # noinspection PyUnresolvedReferences
+                # Optional dependency: provisioned only in the isolated experimental voice environment.
                 from kokoro import KPipeline
             except Exception as erro:
                 raise RuntimeError(
