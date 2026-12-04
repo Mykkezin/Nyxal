@@ -178,7 +178,7 @@ class TesteCriacaoGuardadaVMDelta(unittest.TestCase):
                 )) as run,
             patch.dict(sys.modules, {"nixal_vps": fake_module}),
             patch.object(delta_vm, "find_ssh_key", return_value=key),
-            patch.object(delta_vm, "verify_image", return_value="a" * 64),
+            patch.object(delta_vm, "verify_image", return_value=image_hash),
             patch.object(delta_vm, "check_libvirt"),
             patch.object(delta_vm, "free_space", return_value=(100 * delta_vm.GIB, self.root)),
             patch("builtins.input", return_value="n"),
@@ -203,7 +203,7 @@ class TesteCriacaoGuardadaVMDelta(unittest.TestCase):
         with (
             patch.object(delta_vm.sys, "argv", [
                 "criar_vm_mvp0.py", "--storage", str(storage),
-                "--image", str(self.root / delta_vm.DEFAULT_IMAGE_NAME),
+                "--image", str(image),
             ]),
             patch.object(delta_vm.sys, "stdin", fake_stdin),
             patch.object(delta_vm.sys, "path", list(delta_vm.sys.path)),
@@ -238,9 +238,23 @@ class TesteCriacaoGuardadaVMDelta(unittest.TestCase):
         storage.mkdir()
         key = self.root / "key.pub"
         key.write_text("ssh-ed25519 QUJDREVGR0g= comentario-livre\n", encoding="utf-8")
+        image = self.root / delta_vm.DEFAULT_IMAGE_NAME
+        image_bytes = b"verified-delta-base-image-fixture"
+        image.write_bytes(image_bytes)
+        image_hash = hashlib.sha256(image_bytes).hexdigest()
         fake_stdin = SimpleNamespace(isatty=lambda: True)
+
+        def conferir_imagem_em_storage(**kwargs):
+            staged = Path(kwargs["image_path"])
+            self.assertTrue(staged.is_file())
+            self.assertNotEqual(staged, image)
+            self.assertTrue(staged.resolve().is_relative_to(storage.resolve()))
+            self.assertEqual(staged.read_bytes(), image_bytes)
+            self.assertEqual(hashlib.sha256(staged.read_bytes()).hexdigest(), image_hash)
+            return {"sucesso": True}
+
         provisionar = __import__("unittest.mock", fromlist=["Mock"]).Mock(
-            return_value={"sucesso": True}
+            side_effect=conferir_imagem_em_storage
         )
         instancia_vps = SimpleNamespace(provisionar=provisionar)
         fake_vps_class = Mock(return_value=instancia_vps)
@@ -282,7 +296,10 @@ class TesteCriacaoGuardadaVMDelta(unittest.TestCase):
         self.assertEqual(kwargs["nome"], "delta-mvp0")
         run.assert_called_once()
         self.assertEqual(run.call_args.args[0], ["/usr/bin/getfacl", "-cp", str(storage)])
+        # The temporary staged copy is removed after the provisioner returns;
+        # the original base image remains untouched at its source path.
         self.assertEqual(list(storage.iterdir()), [])
+        self.assertEqual(image.read_bytes(), image_bytes)
 
     def test_storage_helper_exige_confirmacao_antes_da_alteracao(self) -> None:
         source = (DELTA_DIR / "preparar_storage_mvp0.sh").read_text(encoding="utf-8")
