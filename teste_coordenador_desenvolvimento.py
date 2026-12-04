@@ -173,7 +173,7 @@ def executar() -> None:
 
         # Um depósito sujo precisa ser reportado como sujo: sem isso o teste
         # não distingue "árvore limpa" de "git status falhou silenciosamente".
-        (repositorio / "modulo.py").write_text("VALOR = 2\n", encoding="utf-8")
+        (repositorio / "modulo.py").write_text("VALOR = 3\n", encoding="utf-8")
         estado_sujo = coordenador.estado()
         assert estado_sujo["arvore_limpa"] is False
         assert estado_sujo["status"] == ["M modulo.py"]
