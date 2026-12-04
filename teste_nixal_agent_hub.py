@@ -162,6 +162,26 @@ class TestNyxalAgentHub(unittest.TestCase):
             )
         )
 
+    def test_internal_provider_route_fails_closed_without_calling_remote_adapters(self):
+        hub = NyxalAgentHub()
+        with patch.object(hub, "_ask_gemini") as gemini:
+            with patch.object(hub, "_ask_hermes") as hermes:
+                with patch.object(hub, "_ask_letta") as letta:
+                    for provider in ("gemini", "hermes", "letta", "openai", "grok"):
+                        with self.subTest(provider=provider):
+                            with self.assertRaisesRegex(
+                                RuntimeError, "Provedores externos estão desabilitados"
+                            ):
+                                hub._responder_provedor(
+                                    "Mensagem privada",
+                                    provider,
+                                    "sessao-interna",
+                                    None,
+                                )
+                    gemini.assert_not_called()
+                    hermes.assert_not_called()
+                    letta.assert_not_called()
+
     def test_openai_and_grok_chat_remain_disabled_even_with_credentials(self):
         with patch.dict(os.environ, {
             "NYXAL_OPENAI_API_KEY": "test-openai-key",

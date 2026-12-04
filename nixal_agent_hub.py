@@ -19,7 +19,6 @@ from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from nixal_intent_router import TelemetriaRoteador, classificar_intencao, ordem_provedores
-from nixal_responses_api import ask as ask_responses_api
 
 
 KNOWN_PROVIDERS = {"auto", "nyxal"}
@@ -468,73 +467,10 @@ class NyxalAgentHub:
         historico_externo: list[dict[str, str]] | None = None,
         prompt_sistema_extra: str | None = None,
     ) -> dict[str, Any]:
-        # A memória Letta indisponível não bloqueia o modelo principal.
-        try:
-            memory = self._letta_memory_context() if resolved != "letta" else ""
-        except Exception:
-            memory = ""
-
-        system_prompt = self._system_prompt_base()
-        if isinstance(prompt_sistema_extra, str) and prompt_sistema_extra.strip():
-            system_prompt += "\n\nDiretrizes do núcleo conversacional da Nyxal:\n" + prompt_sistema_extra.strip()[:8000]
-        if memory:
-            system_prompt += "\n\nMemória persistente da Nyxal (contexto; pode estar desatualizada):\n" + memory[:12000]
-        if contexto_sistema:
-            system_prompt += (
-                "\n\nObservação atual do sistema (somente leitura; JSON resumido):\n"
-                + json.dumps(contexto_sistema, ensure_ascii=False)[:16000]
-            )
-
-        if historico_externo is None:
-            history = self._historico(sessao)
-        else:
-            history = []
-            for item in historico_externo[-20:]:
-                if not isinstance(item, dict):
-                    continue
-                role, content = item.get("role"), item.get("content")
-                if role in {"user", "assistant"} and isinstance(content, str) and content.strip():
-                    history.append({"role": role, "content": content[:12000]})
-        if resolved == "gemini":
-            answer = self._ask_gemini(mensagem, system_prompt, history)
-            new_session = sessao
-        elif resolved == "hermes":
-            answer, new_session = self._ask_hermes(mensagem, system_prompt, sessao, history)
-        elif resolved in {"openai", "grok"}:
-            answer = ask_responses_api(resolved, mensagem, system_prompt, history)
-            new_session = sessao
-        else:
-            answer, new_session = self._ask_letta(mensagem, system_prompt, sessao)
-
-        if not answer.strip():
-            raise RuntimeError(f"O provedor '{resolved}' retornou uma resposta vazia.")
-
-        self._last_provider = resolved
-        # Quando a mensagem vem do núcleo, o núcleo é o registro canônico
-        # da conversa. Não duplique o mesmo turno na memória volátil do hub.
-        if historico_externo is None:
-            self._registrar_turno(sessao, mensagem, answer.strip())
-        memory_sync = "não solicitado"
-        if resolved != "letta" and self._memory_sync_enabled() and self.provider_configured("letta"):
-            try:
-                self._sync_letta_memory(mensagem, answer.strip())
-                memory_sync = "enviado para revisão pelo agente Letta"
-            except Exception:
-                memory_sync = "falhou; resposta principal preservada"
-
-        return {
-            "sucesso": True,
-            "estado": "resposta_gerada",
-            "provedor": resolved,
-            "modelo": (
-                _env("NYXAL_OPENAI_MODEL") if resolved == "openai"
-                else _env("NYXAL_GROK_MODEL") if resolved == "grok"
-                else resolved
-            ),
-            "resposta": answer.strip(),
-            "sessao": new_session or sessao,
-            "memoria": memory_sync,
-        }
+        """Fail closed: the conversational Hub exposes no remote responder."""
+        raise RuntimeError(
+            "Provedores externos estão desabilitados no chat principal da Nyxal."
+        )
 
     def _ask_gemini(
         self,
