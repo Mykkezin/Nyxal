@@ -62,7 +62,7 @@ class VpsNyxOSTest(unittest.TestCase):
             raiz = Path(diretorio)
             storage = raiz / "storage"
             storage.mkdir()
-            imagem = raiz / "base.img"
+            imagem = storage / "base.img"
             imagem.write_bytes(b"fixture image")
             comandos: list[list[str]] = []
 
@@ -159,7 +159,7 @@ class VpsNyxOSTest(unittest.TestCase):
                 raiz = Path(diretorio)
                 storage = raiz / "storage"
                 storage.mkdir()
-                imagem = raiz / "base.img"
+                imagem = storage / "base.img"
                 imagem.write_bytes(b"fixture image")
 
                 def fake_run(command: list[str], **_kwargs: object):
@@ -251,6 +251,24 @@ class VpsNyxOSTest(unittest.TestCase):
                     tool.assert_not_called()
                     run.assert_not_called()
             self.assertEqual(list(storage.iterdir()), [])
+
+    def test_provisionamento_rejeita_imagem_fora_do_storage(self) -> None:
+        with tempfile.TemporaryDirectory() as diretorio:
+            raiz = Path(diretorio)
+            storage = raiz / "storage"
+            storage.mkdir()
+            imagem_externa = raiz / "base.img"
+            imagem_externa.write_bytes(b"fixture image")
+            with patch.object(VpsNyxOS, "STORAGE", storage):
+                vps = VpsNyxOS()
+                with patch.object(vps, "_tool") as tool:
+                    with self.assertRaisesRegex(ValueError, "imagem_fora_storage_vps"):
+                        vps.provisionar(
+                            nome="vps-teste",
+                            image_path=str(imagem_externa),
+                            ssh_public_key=_ed25519_fixture(),
+                        )
+                    tool.assert_not_called()
 
     def test_contexto(self) -> None:
         contexto = VpsNyxOS().contexto()
