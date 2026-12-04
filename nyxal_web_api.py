@@ -1386,27 +1386,8 @@ class NyxalAPIHandler(BaseHTTPRequestHandler):
             # operação exige identidade explícita mesmo em loopback.
             if self.path == "/api/vps/provisionar" and not self._authorized():
                 return
-            try:
-                content_length = int(self.headers.get("Content-Length", "0"))
-            except ValueError:
-                self._send_json(400, {"estado": "entrada_invalida", "motivo": "Content-Length inválido."})
-                return
-
-            if content_length <= 0 or content_length > 32 * 1024:
-                self._send_json(400 if content_length <= 0 else 413, {
-                    "estado": "entrada_invalida",
-                    "motivo": "Payload VPS inválido.",
-                })
-                return
-
-            try:
-                payload = json.loads(self.rfile.read(content_length).decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                self._send_json(400, {"estado": "entrada_invalida", "motivo": "JSON VPS inválido."})
-                return
-
-            if not isinstance(payload, dict):
-                self._send_json(400, {"estado": "entrada_invalida", "motivo": "Payload VPS precisa ser objeto."})
+            payload = _ler_payload_ordem(self, max_bytes=32 * 1024)
+            if payload is None:
                 return
 
             try:
