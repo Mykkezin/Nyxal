@@ -76,7 +76,7 @@ class TesteStorageVpsLibvirt(unittest.TestCase):
         matrix = (ROOT / ".github" / "matriz-validacao-raiz.txt").read_text(encoding="utf-8")
         workflow = (ROOT / ".github" / "workflows" / "nyxal-root-test-matrix.yml").read_text(encoding="utf-8")
         count = len([line for line in matrix.splitlines() if line.strip()])
-        self.assertEqual(count, 107)
+        self.assertEqual(count, 108)
         self.assertIn("minimo=107", workflow)
 
     def test_instalador_informa_o_helper_sem_criar_storage_na_home(self) -> None:
