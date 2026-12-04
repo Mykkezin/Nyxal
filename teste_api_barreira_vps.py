@@ -96,6 +96,31 @@ class TesteBarreiraVpsIrreversivel(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(corpo.get("estado"), "acao_executada")
 
+    def test_provisionamento_exige_bearer_mesmo_em_loopback(self) -> None:
+        with patch.object(api.VPS_NYXOS, "provisionar") as provisionar:
+            status, corpo = self.pos({
+                "nome": "delta",
+                "image_path": "/tmp/base.img",
+                "ssh_public_key": "ssh-ed25519 chave",
+            })
+        self.assertEqual(status, 401)
+        self.assertEqual(corpo.get("estado"), "nao_autorizado")
+        provisionar.assert_not_called()
+
+    def test_provisionamento_com_bearer_valido_chega_ao_executor(self) -> None:
+        with patch.object(
+            api.VPS_NYXOS, "provisionar",
+            return_value={"sucesso": True, "estado": "vps_criada"},
+        ) as provisionar:
+            status, corpo = self.pos({
+                "nome": "delta",
+                "image_path": "/tmp/base.img",
+                "ssh_public_key": "ssh-ed25519 chave",
+            }, token="segredo-de-teste")
+        self.assertEqual(status, 200)
+        self.assertEqual(corpo.get("estado"), "vps_criada")
+        provisionar.assert_called_once()
+
     def test_ciclo_reversivel_do_painel_continua_sem_token(self) -> None:
         """ON/OFF/REBOOT do painel local dependem da confiança de loopback."""
         api.VPS_ACACOES_IRREVERSIVEIS_HABILITADAS = False
