@@ -159,14 +159,27 @@ class DiarioAprovacaoDefesaTestes(unittest.TestCase):
         self.assertFalse(self.diario.verificar({"aprovacao_id": aprovacao_id, "escopo_hash": escopo}))
         self.assertFalse(self.diario.revogar(aprovacao_id, principal=PRINCIPAL)["sucesso"])
 
-    def test_aprovacao_expirada_e_negada(self) -> None:
+    def test_aprovacao_expirada_permanece_terminal_apos_retrocesso_do_relogio(self) -> None:
         aprovacao_id, escopo = self.registrar()
         self.relogio_valor[0] += 301
         self.assertFalse(self.diario.verificar({"aprovacao_id": aprovacao_id, "escopo_hash": escopo}))
-        # o prazo não consome a aprovação: voltar no tempo não a revalida como
-        # usada, mas ela também não pode ser concedida depois de expirada.
-        self.relogio_valor[0] -= 1
-        self.assertFalse(self.diario.verificar({"aprovacao_id": aprovacao_id, "escopo_hash": escopo}))
+
+        # Reinicialize a leitura do diário depois de expirar, como ocorreria
+        # após reinício do processo; a decisão terminal precisa sobreviver.
+        self.relogio_valor[0] -= 201  # agora está antes do TTL original
+        diario_reiniciado = DiarioAprovacaoDefesa(
+            self.caminho,
+            relogio=lambda: self.relogio_valor[0],
+        )
+        self.assertFalse(
+            diario_reiniciado.verificar(
+                {"aprovacao_id": aprovacao_id, "escopo_hash": escopo}
+            )
+        )
+        self.assertEqual(
+            [json.loads(linha)["tipo"] for linha in self.caminho.read_text(encoding="utf-8").splitlines()],
+            ["aprovacao_registrada", "aprovacao_recusada"],
+        )
 
     # ------------------------------------------------------------------
     # durabilidade, concorrência e recuperação
