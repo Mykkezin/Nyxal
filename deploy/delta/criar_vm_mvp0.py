@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -139,6 +140,14 @@ def free_space(path: Path) -> tuple[int, Path]:
     return usage.free, probe
 
 
+def _comando_diagnostico_vm(nome: str, storage: Path) -> str:
+    return (
+        f"NYXOS_DELTA_VM_NAME={shlex.quote(nome)} "
+        f"NYXOS_DELTA_VM_STORAGE={shlex.quote(str(storage))} "
+        "bash deploy/delta/diagnosticar_vm_mvp0.sh"
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Pré-valida e cria a VM descartável inicial do DELTA usando o provisionador KVM existente."
@@ -231,7 +240,7 @@ def main() -> int:
 
     os.environ["NYXOS_VPS_STORAGE"] = str(storage)
 
-    provisionamento_iniciado = False
+    provisionamento_concluido = False
     try:
         require_tool("virsh")
         require_tool("virt-install")
@@ -310,20 +319,38 @@ def main() -> int:
                 raise RuntimeError("SHA256_da_imagem_temporaria_nao_confere")
 
             provisionador = VpsNyxOS()
-            provisionamento_iniciado = True
-            result = provisionador.provisionar(
-                nome=args.name,
-                image_path=str(staged_image),
-                memory_mb=args.memory_mb,
-                vcpus=args.vcpus,
-                disk_gb=args.disk_gb,
-                autostart=args.autostart,
-                username="ubuntu",
-                ssh_public_key=public_key_for_cloud_init,
-            )
+            try:
+                result = provisionador.provisionar(
+                    nome=args.name,
+                    image_path=str(staged_image),
+                    memory_mb=args.memory_mb,
+                    vcpus=args.vcpus,
+                    disk_gb=args.disk_gb,
+                    autostart=args.autostart,
+                    username="ubuntu",
+                    ssh_public_key=public_key_for_cloud_init,
+                )
+            except Exception as exc:
+                print(f"ERRO: {exc}", file=sys.stderr)
+                print(
+                    "A chamada ao provisionador falhou; o domínio pode ter sido registrado parcialmente. "
+                    "Antes de repetir, confira o estado e os artefatos:",
+                    file=sys.stderr,
+                )
+                print(f"  VM: {args.name} | storage: {storage}", file=sys.stderr)
+                print(f"  {_comando_diagnostico_vm(args.name, storage)}", file=sys.stderr)
+                print(
+                    "Não remova discos ou seeds sem confirmar a ausência do domínio e inspecionar os dispositivos.",
+                    file=sys.stderr,
+                )
+                return 2
+            provisionamento_concluido = True
         if not result.get("sucesso"):
             print("ERRO: o provisionador não confirmou sucesso.", file=sys.stderr)
             print(result, file=sys.stderr)
+            print("Antes de repetir, confira o domínio e os artefatos:", file=sys.stderr)
+            print(f"  VM: {args.name} | storage: {storage}", file=sys.stderr)
+            print(f"  {_comando_diagnostico_vm(args.name, storage)}", file=sys.stderr)
             return 1
 
         print()
@@ -334,17 +361,19 @@ def main() -> int:
         print(f"  virsh -c qemu:///system console {args.name}")
         print("Não execute 'destroy' ou remova arquivos QCOW2 sem conferir o nome e o estado da VM.")
         return 0
-    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
+    except Exception as exc:
         print(f"ERRO: {exc}", file=sys.stderr)
-        if provisionamento_iniciado:
+        if provisionamento_concluido:
             print(
-                "Falha durante a chamada ao provisionador; o domínio pode ter sido registrado parcialmente. "
-                "Antes de repetir, execute 'bash deploy/delta/diagnosticar_vm_mvp0.sh' e confira o domínio e os artefatos.",
+                "O provisionador retornou, mas uma etapa posterior do helper falhou. "
+                "Antes de repetir, confira o domínio e os artefatos:",
                 file=sys.stderr,
             )
+            print(f"  VM: {args.name} | storage: {storage}", file=sys.stderr)
+            print(f"  {_comando_diagnostico_vm(args.name, storage)}", file=sys.stderr)
         else:
             print(
-                "Falha de pré-validação; a chamada ao provisionador não foi iniciada.",
+                "Falha de pré-validação ou preparação; a chamada ao provisionador não foi iniciada.",
                 file=sys.stderr,
             )
         return 2
