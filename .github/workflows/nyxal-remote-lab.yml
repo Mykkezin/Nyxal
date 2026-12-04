@@ -245,8 +245,9 @@ jobs:
                       "--memory=1g",
                       "--cpus=1",
                       "--user", "65534:65534",
-                      "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=64m",
-                      "--env", "HOME=/tmp",
+                      "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m",
+                      "--tmpfs", "/home/nyxal-lab:rw,noexec,nosuid,nodev,size=64m",
+                      "--env", "HOME=/home/nyxal-lab",
                       "--env", "PYTHONDONTWRITEBYTECODE=1",
                       "--mount",
                       "type=bind,src=" + str(lab_root / "experimento")
