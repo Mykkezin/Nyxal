@@ -2,6 +2,7 @@ teste_amortizacao.py
 teste_amortizacao_v2.py
 teste_analise_lacunas_investigacao_56_4_23.py
 teste_auditar_evidencias_ae5.py
+teste_api_chat_sem_voz.py
 teste_autorreprentacao_56_4_1.py
 teste_autorreprentacao_56_4_4.py
 teste_avaliacao_hipotese_56_4_13.py

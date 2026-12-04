@@ -11,11 +11,10 @@ quando STT/TTS forem usados.
 from __future__ import annotations
 
 import sys
-import types
 
 
-# O núcleo real depende de Ollama, mas este smoke test não consulta modelo.
-sys.modules.setdefault("ollama", types.SimpleNamespace())
+# Simula um ambiente sem o SDK Python; o runtime deve usar o adaptador HTTP nativo.
+sys.modules["ollama"] = None
 
 for modulo in (
     "faster_whisper",
@@ -79,6 +78,14 @@ def verificar_formatacao_hora() -> None:
 
 def main() -> None:
     verificar_formatacao_hora()
+    verificar(
+        "nixal_ollama_http" in sys.modules,
+        "o núcleo usa o adaptador HTTP nativo sem o SDK Python ollama",
+    )
+    verificar(
+        sys.modules.get("ollama") is None,
+        "o SDK Python ollama permanece ausente no caminho de inicialização",
+    )
     verificar(
         nyxal_web_api.WHISPER_MODEL is None,
         "Whisper não é inicializado no import da API",
