@@ -158,6 +158,11 @@ class TesteCriacaoGuardadaVMDelta(unittest.TestCase):
         home.mkdir()
         storage = self.root / "storage-outside-home"
         storage.mkdir()
+        image = home / "NyxOS" / "VPS" / delta_vm.DEFAULT_IMAGE_NAME
+        image.parent.mkdir(parents=True)
+        image_bytes = b"cancel-flow-base-image"
+        image.write_bytes(image_bytes)
+        image_hash = hashlib.sha256(image_bytes).hexdigest()
         key = home / "id_ed25519.pub"
         key.write_text("ssh-ed25519 QUJD comment\n", encoding="utf-8")
         fake_stdin = SimpleNamespace(isatty=lambda: True)
@@ -178,7 +183,7 @@ class TesteCriacaoGuardadaVMDelta(unittest.TestCase):
                 )) as run,
             patch.dict(sys.modules, {"nixal_vps": fake_module}),
             patch.object(delta_vm, "find_ssh_key", return_value=key),
-            patch.object(delta_vm, "verify_image", return_value="a" * 64),
+            patch.object(delta_vm, "verify_image", return_value=image_hash),
             patch.object(delta_vm, "check_libvirt"),
             patch.object(delta_vm, "free_space", return_value=(100 * delta_vm.GIB, self.root)),
             patch("builtins.input", return_value="n"),
@@ -196,6 +201,10 @@ class TesteCriacaoGuardadaVMDelta(unittest.TestCase):
         home.mkdir()
         storage = self.root / "storage-nao-interativo"
         storage.mkdir()
+        image = self.root / delta_vm.DEFAULT_IMAGE_NAME
+        image_bytes = b"non-interactive-base-image"
+        image.write_bytes(image_bytes)
+        image_hash = hashlib.sha256(image_bytes).hexdigest()
         fake_stdin = SimpleNamespace(isatty=lambda: False)
         fake_module = types.ModuleType("nixal_vps")
         fake_vps_class = Mock()
@@ -203,7 +212,7 @@ class TesteCriacaoGuardadaVMDelta(unittest.TestCase):
         with (
             patch.object(delta_vm.sys, "argv", [
                 "criar_vm_mvp0.py", "--storage", str(storage),
-                "--image", str(self.root / delta_vm.DEFAULT_IMAGE_NAME),
+                "--image", str(image),
             ]),
             patch.object(delta_vm.sys, "stdin", fake_stdin),
             patch.object(delta_vm.sys, "path", list(delta_vm.sys.path)),
@@ -218,7 +227,7 @@ class TesteCriacaoGuardadaVMDelta(unittest.TestCase):
                     stderr="",
                 )),
             patch.object(delta_vm, "find_ssh_key", return_value=self.root / "id_ed25519.pub"),
-            patch.object(delta_vm, "verify_image", return_value="a" * 64),
+            patch.object(delta_vm, "verify_image", return_value=image_hash),
             patch.object(delta_vm, "check_libvirt"),
             patch.object(delta_vm, "free_space", return_value=(100 * delta_vm.GIB, self.root)),
             patch("builtins.input", return_value="s") as prompt,
