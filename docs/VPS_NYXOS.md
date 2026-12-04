@@ -52,11 +52,14 @@ No Infinity → **VPS**, informe:
 
 - nome da VPS;
 - caminho da imagem base;
-- RAM;
-- vCPU;
-- disco.
+- RAM (512–32.768 MB);
+- vCPU (1–16);
+- disco (8–256 GB);
+- chave pública SSH.
 
-O NyxOS cria um disco QCOW2 independente e registra a máquina no libvirt. A instância pode ser iniciada automaticamente.
+Atenção de segurança: o endpoint de provisionamento exige Bearer mesmo em loopback. Configure NYXAL_API_TOKEN e envie o token pelo cliente autorizado. O limite de recursos é validado no backend; tipos booleanos, floats e strings numéricas são recusados. O autostart deve ser uma escolha explícita.
+
+O NyxOS cria um disco QCOW2 independente e registra a máquina no libvirt.
 
 ## Limite atual
 
