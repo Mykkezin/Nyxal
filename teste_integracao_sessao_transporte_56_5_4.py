@@ -27,6 +27,7 @@ teste_nixal_memoria_conversacional.py.
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -110,7 +111,9 @@ class TransporteInstavel:
         self.chamadas.append({"texto": texto, "sessao": sessao})
 
         if len(self.chamadas) == 1:
-            raise RuntimeError("queda transitória do transporte")
+            raise RuntimeError(
+                "segredo_canario=NYXAL-PRIVATE-CANARY /home/usuario/.config/nyxal/nyxal.env"
+            )
 
         return {
             "sucesso": True,
@@ -643,6 +646,16 @@ def main() -> None:
     verificar(
         queda.get("estado") == "transporte_nao_respondeu",
         "estado transporte_nao_respondeu está correto",
+    )
+
+    verificar(
+        "NYXAL-PRIVATE-CANARY" not in json.dumps(queda, ensure_ascii=False),
+        "mensagem interna da exceção do transporte não é exposta",
+    )
+
+    verificar(
+        queda.get("valor", {}).get("detalhes", {}).get("tipo") == "RuntimeError",
+        "classe da exceção permanece disponível sem seu conteúdo",
     )
 
     sessao_pos_queda = queda.get("sessao")
