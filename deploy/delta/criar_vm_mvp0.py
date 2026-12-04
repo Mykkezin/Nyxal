@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Create the disposable DELTA MVP-0 bootstrap VM using NyxOS's existing KVM layer.
 
-This is an explicit, interactive operation. It does not install host packages, modify
-host services, enable VM autostart, or touch repository-local operational JSON/log files.
+This is an explicit, interactive operation. It does not install host packages or modify
+host services; VM autostart remains disabled unless explicitly requested with --autostart.
+It does not touch repository-local operational JSON/log files.
 """
 from __future__ import annotations
 
