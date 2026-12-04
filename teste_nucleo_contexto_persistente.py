@@ -17,7 +17,6 @@ from nixal_memoria_conhecimento import MemoriaConhecimentoNixal
 from nixal_dialogo_qwen import DialogoQwenNixal
 from nixal_memoria_investigacao import MemoriaInvestigacaoNixal
 from nixal_memoria_conversacional import MemoriaConversacionalNixal
-import nixal_nucleo_conversacional as nucleo_mod
 from nixal_nucleo_conversacional import NucleoConversacionalNixal
 
 
@@ -560,9 +559,6 @@ class TesteContextoInvestigacaoPersistido(unittest.TestCase):
             contexto_historico_relevante=self.contexto,
         )
 
-        class DialogoQwenNixalStub:
-            pass
-
         resultado_atendido = {
             "atendida": True,
             "necessidade": "consulta antiga",
@@ -571,7 +567,7 @@ class TesteContextoInvestigacaoPersistido(unittest.TestCase):
             "argumentos": {},
             "selecao": {"sucesso": True, "capacidade": "obter_hora", "argumentos": {}},
         }
-        with patch.object(nucleo_mod, "DialogoQwenNixal", DialogoQwenNixalStub):
+        with patch.object(DialogoQwenNixal, "pedido_coordenacao_especialistas", None):
             with patch.object(nucleo, "_atender", return_value=resultado_atendido) as atender:
                 resposta = nucleo.processar(
                     nucleo.interface.criar_entrada(

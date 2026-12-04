@@ -840,10 +840,8 @@ class DialogoQwenNixal:
                 "resposta": None,
                 "erro": "O campo provedor precisa ser texto.",
             }
-        # Compatibilidade com clientes antigos: seleções externas ou legadas
-        # não habilitam rede; o chat textual permanece no Qwen local.
-        if provedor not in {None, "auto", "nyxal"}:
-            provedor = "nyxal"
+        # A seleção é aceita por compatibilidade, mas ignorada: toda resposta
+        # textual desta camada usa exclusivamente o Qwen local.
         if not isinstance(perfil_resposta, str) or perfil_resposta not in {"padrao", "cena"}:
             return {
                 "sucesso": False,
