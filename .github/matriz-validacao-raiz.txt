@@ -78,6 +78,7 @@ teste_nixal_integracao_google.py
 teste_nixal_normalizador_operacional.py
 teste_nixal_responses_api.py
 teste_nixal_padroes_recorrentes_operacional.py
+teste_nixal_amd_developer_cloud.py
 teste_nixal_qualificacao_evidencia_operacional.py
 teste_nixal_reutilizacao_evidencia_operacional.py
 teste_normalizacao_semantica.py
