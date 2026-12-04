@@ -448,16 +448,26 @@ class VpsNyxOS:
             raise ValueError("image_path_obrigatorio")
         # Rejeita bool, float e strings numéricas: conversões implícitas aqui
         # escondem payloads inválidos e podem ampliar recursos sem intenção.
+        try:
+            memoria_fisica_mb = int(
+                os.sysconf("SC_PAGE_SIZE")
+                * os.sysconf("SC_PHYS_PAGES")
+                / (1024 * 1024)
+            )
+        except (AttributeError, OSError, ValueError):
+            memoria_fisica_mb = 32768
+        max_memoria_mb = min(32768, max(512, int(memoria_fisica_mb * 0.8)))
+        max_vcpus = min(16, os.cpu_count() or 1)
         if (
             isinstance(memory_mb, bool)
             or not isinstance(memory_mb, int)
-            or not 512 <= memory_mb <= 32768
+            or not 512 <= memory_mb <= max_memoria_mb
         ):
             raise ValueError("memoria_vps_invalida")
         if (
             isinstance(vcpus, bool)
             or not isinstance(vcpus, int)
-            or not 1 <= vcpus <= 16
+            or not 1 <= vcpus <= max_vcpus
         ):
             raise ValueError("vcpus_vps_invalido")
         if (
@@ -475,6 +485,11 @@ class VpsNyxOS:
         ssh_public_key = self._validar_chave_ssh(ssh_public_key)
 
         source = Path(image_path).expanduser().resolve()
+        storage_raiz = Path(self.STORAGE).expanduser().resolve()
+        try:
+            source.relative_to(storage_raiz)
+        except ValueError as erro:
+            raise ValueError("imagem_fora_storage_vps") from erro
         if not source.is_file():
             raise FileNotFoundError("imagem_vps_nao_encontrada")
 
