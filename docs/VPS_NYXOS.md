@@ -57,7 +57,7 @@ No Infinity → **VPS**, informe:
 - disco (8–256 GB);
 - chave pública SSH.
 
-Atenção de segurança: o endpoint de provisionamento exige Bearer mesmo em loopback. Configure NYXAL_API_TOKEN e envie o token pelo cliente autorizado. O limite de recursos é validado no backend; tipos booleanos, floats e strings numéricas são recusados. O autostart deve ser uma escolha explícita.
+Atenção de segurança: o endpoint de provisionamento exige Bearer mesmo em loopback. Configure NYXAL_API_TOKEN e envie o token pelo cliente autorizado. A imagem precisa estar dentro do diretório de storage dedicado; imagens fora dele são recusadas. O limite de memória respeita a capacidade física do host e o limite de vCPU respeita os processadores disponíveis, além dos tetos de 32 GB/16 vCPUs. Tipos booleanos, floats e strings numéricas são recusados.
 
 O NyxOS cria um disco QCOW2 independente e registra a máquina no libvirt.
 
