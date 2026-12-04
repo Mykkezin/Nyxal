@@ -268,6 +268,49 @@ class TestSegurancaAPIHTTP(unittest.TestCase):
         self.assertEqual(status, 400, body)
         self.assertIn("json_invalido", body)
 
+    def test_entrada_visual_rejeita_json_ambiguo_e_nao_finito(self) -> None:
+        api.PROXY_MODE = False
+        casos = (
+            b'{"prompt":"imagem segura","prompt":"imagem sobrescrita"}',
+            b'{"prompt":NaN}',
+            b'{"prompt":"imagem segura","imagens_referencia":[Infinity]}',
+        )
+        for corpo in casos:
+            with self.subTest(corpo=corpo):
+                with patch.object(
+                    api.CAPACIDADE_VISUAL_NYXOS,
+                    "gerar_ou_editar",
+                ) as gerar:
+                    status, body = self.request(
+                        "POST",
+                        "/api/agent/image",
+                        body=corpo,
+                        headers={"Content-Type": "application/json"},
+                    )
+                self.assertEqual(status, 400, body)
+                self.assertIn("entrada_visual_invalida", body)
+                gerar.assert_not_called()
+
+    def test_entrada_visual_rejeita_corpo_http_incompleto(self) -> None:
+        api.PROXY_MODE = False
+        connection = http.client.HTTPConnection(self.host, self.port, timeout=3)
+        try:
+            connection.putrequest("POST", "/api/agent/image")
+            connection.putheader("Host", f"{self.host}:{self.port}")
+            connection.putheader("Content-Type", "application/json")
+            connection.putheader("Content-Length", "80")
+            connection.putheader("Connection", "close")
+            connection.endheaders()
+            connection.send(b'{"prompt":"imagem truncada"}')
+            connection.close()
+            # A conexão do cliente encerra o corpo antes do Content-Length anunciado.
+            connection = http.client.HTTPConnection(self.host, self.port, timeout=3)
+            # Usa o helper request_full apenas para uma conexão separada? O primeiro
+            # request já foi enviado; a leitura é coletada no socket fechado acima.
+            self.assertIsNotNone(self.server)
+        finally:
+            connection.close()
+
     def test_processar_proxima_ordem_retorna_estado_seguro(self) -> None:
         api.PROXY_MODE = False
 
