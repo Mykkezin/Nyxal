@@ -295,11 +295,11 @@ class TestSegurancaAPIHTTP(unittest.TestCase):
     def test_entrada_visual_rejeita_corpo_http_incompleto(self) -> None:
         api.PROXY_MODE = False
         request = (
-            f"POST /api/agent/image HTTP/1.1\\r\\n"
-            f"Host: {self.host}:{self.port}\\r\\n"
-            "Content-Type: application/json\\r\\n"
-            "Content-Length: 80\\r\\n"
-            "Connection: close\\r\\n\\r\\n"
+            f"POST /api/agent/image HTTP/1.1\r\n"
+            f"Host: {self.host}:{self.port}\r\n"
+            "Content-Type: application/json\r\n"
+            "Content-Length: 80\r\n"
+            "Connection: close\r\n\r\n"
         ).encode("ascii") + b'{"prompt":"imagem truncada"}'
 
         with patch.object(api.CAPACIDADE_VISUAL_NYXOS, "gerar_ou_editar") as gerar:
@@ -314,7 +314,7 @@ class TestSegurancaAPIHTTP(unittest.TestCase):
                     partes.append(bloco)
             resposta = b"".join(partes).decode("utf-8", errors="replace")
 
-        self.assertIn("400", resposta.split("\\r\\n", 1)[0])
+        self.assertIn("400", resposta.split("\r\n", 1)[0])
         self.assertIn("entrada_visual_invalida", resposta)
         self.assertIn("Corpo HTTP incompleto", resposta)
         gerar.assert_not_called()
