@@ -188,7 +188,6 @@ jobs:
           import os
           import pathlib
           import subprocess
-          import sys
           import time
 
           lab_root = pathlib.Path(os.environ["RUNNER_TEMP"]) / "nyxal-lab"
@@ -199,7 +198,6 @@ jobs:
           )
 
           entrypoint = manifest["entrypoint"]
-          entrypoint_path = lab_root / pathlib.PurePosixPath(entrypoint)
           timeout_seconds = int(manifest["timeout_seconds"])
 
           result_dir = lab_root / "resultado"
@@ -223,6 +221,7 @@ jobs:
           return_code = None
           timed_out = False
           runner_error = None
+          container_name = None
 
           try:
               with stdout_path.open("w", encoding="utf-8") as stdout, stderr_path.open(
@@ -245,7 +244,7 @@ jobs:
                       "--memory=1g",
                       "--cpus=1",
                       "--user", "65534:65534",
-                      "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=64m",
+                      "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=64m,uid=65534,gid=65534,mode=1777",
                       "--env", "HOME=/tmp",
                       "--env", "PYTHONDONTWRITEBYTECODE=1",
                       "--mount",
@@ -279,6 +278,18 @@ jobs:
 
           except Exception as exc:
               runner_error = f"{type(exc).__name__}: {exc}"
+          finally:
+              if container_name is not None:
+                  try:
+                      subprocess.run(
+                          ["docker", "rm", "--force", container_name],
+                          capture_output=True,
+                          text=True,
+                          timeout=10,
+                          check=False,
+                      )
+                  except Exception:
+                      pass
 
           elapsed_ms = round(
               (time.monotonic() - started) * 1000,
