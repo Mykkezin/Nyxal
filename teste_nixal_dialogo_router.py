@@ -118,28 +118,40 @@ class TestNyxalPrimaryDialogueRouter(unittest.TestCase):
         self.assertIn("Playbook da habilidade versionado no projeto", system_prompt)
         hub.responder.assert_not_called()
 
-    def test_hub_passes_external_history_and_voice_style_to_provider(self):
-        hub = NyxalAgentHub()
+    def test_local_dialogue_keeps_history_and_scene_style_on_qwen(self):
+        client = FakeLocalChat()
+        hub = Mock()
+        hub.responder.side_effect = RuntimeError("remote providers must remain disabled")
+        dialog = DialogoQwenNixal(cliente=client)
+        dialog.agent_hub = hub
         history = [
-            {"role": "user", "content": "Mensagem antiga"},
-            {"role": "assistant", "content": "Resposta antiga"},
+            {"papel": "user", "texto": "Mensagem antiga"},
+            {"papel": "assistant", "texto": "Resposta antiga"},
         ]
-        with patch.object(hub, "_system_prompt_base", return_value="Prompt base da Nyxal"):
-            with patch.object(hub, "_letta_memory_context", return_value=""):
-                with patch("nixal_agent_hub.ask_responses_api", return_value="Resposta atual") as ask:
-                    result = hub._responder_provedor(
-                        "Mensagem atual",
-                        "openai",
-                        "sessao-privada",
-                        None,
-                        historico_externo=history,
-                        prompt_sistema_extra="Converse com naturalidade em português.",
-                    )
-        self.assertEqual(result["resposta"], "Resposta atual")
-        args = ask.call_args.args
-        self.assertEqual(args[0:2], ("openai", "Mensagem atual"))
-        self.assertIn("Converse com naturalidade", args[2])
-        self.assertEqual(args[3], history)
+
+        with patch.dict(os.environ, {"NYXAL_AGENT_PROVIDER": "auto"}, clear=True):
+            result = dialog.responder(
+                "Mensagem atual",
+                historico=history,
+                sessao="sessao-local",
+                perfil_resposta="cena",
+            )
+
+        self.assertTrue(result["sucesso"])
+        self.assertEqual(result["origem"], DialogoQwenNixal.FONTE)
+        self.assertEqual(result["resposta"], "Resposta local Qwen.")
+        self.assertEqual(len(client.calls), 1)
+        messages = client.calls[0]["messages"]
+        self.assertIn(dialog.PROMPT_MODO_CENA, messages[0]["content"])
+        self.assertEqual(
+            messages[1:],
+            [
+                {"role": "user", "content": "Mensagem antiga"},
+                {"role": "assistant", "content": "Resposta antiga"},
+                {"role": "user", "content": "Mensagem atual"},
+            ],
+        )
+        hub.responder.assert_not_called()
 
     def test_primary_api_injects_router_and_core_passes_session(self):
         root = Path(__file__).resolve().parent
