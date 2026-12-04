@@ -105,6 +105,20 @@ class TestNyxalMultiModelOrchestrator(unittest.TestCase):
         self.assertEqual(result.status, "both_providers_required")
         openai.assert_not_called()
 
+    def test_sequential_critique_skips_critic_when_proposal_fails(self):
+        first = Mock(side_effect=RuntimeError("private provider failure"))
+        critic = Mock(return_value="critique")
+        result = self.hub.run(
+            "task", mode="sequential_critique",
+            providers={"openai": first, "gemini": critic},
+        )
+
+        self.assertEqual(result.status, "proposal_provider_failed")
+        self.assertEqual(len(result.results), 1)
+        self.assertEqual(result.results[0].provider, "openai")
+        self.assertEqual(result.results[0].error, "RuntimeError")
+        critic.assert_not_called()
+
     def test_sequential_critique_passes_first_answer_as_untrusted_material(self):
         seen = []
         def first(_):
@@ -133,6 +147,12 @@ class TestNyxalMultiModelOrchestrator(unittest.TestCase):
             NyxalMultiModelOrchestrator(timeout_seconds=0)
         with self.assertRaises(ValueError):
             NyxalMultiModelOrchestrator(max_parallel=3)
+        with self.assertRaises(ValueError):
+            NyxalMultiModelOrchestrator(max_parallel=True)
+        with self.assertRaises(ValueError):
+            NyxalMultiModelOrchestrator(max_parallel=1.5)
+        with self.assertRaises(ValueError):
+            NyxalMultiModelOrchestrator(timeout_seconds=True)
 
     def test_remote_task_length_is_bounded_but_local_only_remains_inert(self):
         adapter = Mock(return_value="ok")
