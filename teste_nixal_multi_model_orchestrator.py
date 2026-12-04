@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import threading
+import time
 import unittest
 from unittest.mock import Mock
 
@@ -48,6 +50,44 @@ class TestNyxalMultiModelOrchestrator(unittest.TestCase):
         result = self.hub.run("task", mode="parallel_review")
         self.assertEqual(result.status, "no_provider_configured")
 
+    def test_parallel_review_requires_both_providers_and_two_workers(self):
+        openai = Mock(return_value="A")
+        gemini = Mock(return_value="B")
+        one_provider = self.hub.run(
+            "task", mode="parallel_review", providers={"openai": openai}
+        )
+        self.assertEqual(one_provider.status, "both_providers_required")
+        openai.assert_not_called()
+
+        limited = NyxalMultiModelOrchestrator(timeout_seconds=2, max_parallel=1)
+        result = limited.run(
+            "task", mode="parallel_review",
+            providers={"openai": openai, "gemini": gemini},
+        )
+        self.assertEqual(result.status, "parallelism_limit")
+        openai.assert_not_called()
+        gemini.assert_not_called()
+
+    def test_parallel_review_uses_one_global_wait_budget(self):
+        release = threading.Event()
+        def blocked(_prompt):
+            release.wait(timeout=1)
+            return "late"
+
+        bounded = NyxalMultiModelOrchestrator(timeout_seconds=0.2, max_parallel=2)
+        started = time.monotonic()
+        try:
+            result = bounded.run(
+                "task", mode="parallel_review",
+                providers={"openai": blocked, "gemini": blocked},
+            )
+        finally:
+            release.set()
+        elapsed = time.monotonic() - started
+        self.assertLess(elapsed, 0.35)
+        self.assertEqual(result.status, "all_providers_failed")
+        self.assertTrue(all(item.error == "Timeout" for item in result.results))
+
     def test_select_one_requires_explicit_provider(self):
         with self.assertRaises(ValueError):
             self.hub.run("task", mode="select_one")
@@ -56,6 +96,14 @@ class TestNyxalMultiModelOrchestrator(unittest.TestCase):
             providers={"gemini": lambda _: "ok"},
         )
         self.assertEqual(result.status, "completed")
+
+    def test_sequential_critique_requires_both_providers(self):
+        openai = Mock(return_value="draft")
+        result = self.hub.run(
+            "task", mode="sequential_critique", providers={"openai": openai}
+        )
+        self.assertEqual(result.status, "both_providers_required")
+        openai.assert_not_called()
 
     def test_sequential_critique_passes_first_answer_as_untrusted_material(self):
         seen = []
@@ -85,6 +133,19 @@ class TestNyxalMultiModelOrchestrator(unittest.TestCase):
             NyxalMultiModelOrchestrator(timeout_seconds=0)
         with self.assertRaises(ValueError):
             NyxalMultiModelOrchestrator(max_parallel=3)
+
+    def test_remote_task_length_is_bounded_but_local_only_remains_inert(self):
+        adapter = Mock(return_value="ok")
+        oversized = "x" * 12001
+        with self.assertRaisesRegex(ValueError, "12000"):
+            self.hub.run(
+                oversized, mode="select_one", selected_provider="openai",
+                providers={"openai": adapter},
+            )
+        adapter.assert_not_called()
+        local = self.hub.run(oversized, providers={"openai": adapter})
+        self.assertEqual(local.status, "local_only_no_remote_call")
+        adapter.assert_not_called()
 
     def test_adapter_errors_do_not_leak_exception_messages(self):
         def fail(_):

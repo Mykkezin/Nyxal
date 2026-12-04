@@ -53,7 +53,7 @@ O orquestrador não é uma nova memória, agente autônomo ou autoridade de exec
 3. parallel_review: GPT e Gemini recebem a mesma tarefa delimitada em paralelo; Nyxal compara divergências e sintetiza.
 4. sequential_critique: um provedor produz uma proposta e o outro faz crítica estruturada; Nyxal decide o que aproveitar.
 
-O modo paralelo não deve ser usado indiscriminadamente. Aumenta latência, custo e exposição de dados. Para tarefas simples, preferir um único provedor ou o modelo local.
+O modo paralelo exige os dois adaptadores (OpenAI e Gemini) e dois workers; se qualquer pré-condição faltar, nenhuma chamada é iniciada. A crítica sequencial também exige os dois adaptadores. Esses modos não degradam silenciosamente para execução com um único provedor. O modo paralelo não deve ser usado indiscriminadamente: aumenta latência, custo e exposição de dados. Para tarefas simples, preferir `select_one` ou o modelo local.
 
 ## 5. Contratos de segurança e dados
 
@@ -67,7 +67,10 @@ O modo paralelo não deve ser usado indiscriminadamente. Aumenta latência, cust
 - Provedores não executam ferramentas locais diretamente. Qualquer ferramenta permanece atrás dos contratos e autorizações já existentes da Nyxal.
 - Não sincronizar automaticamente respostas ou dados sensíveis para Letta.
 - Não gravar prompts ou respostas em telemetria. Registrar apenas provedor, modelo, latência, status, IDs de correlação e consumo quando realmente fornecido pelo provedor.
-- Timeout, limite de tamanho, validação de esquema e rejeição de redirects são obrigatórios.
+- Tarefas enviadas a modos remotos são limitadas a 12.000 caracteres; respostas individuais são truncadas a 30.000 caracteres.
+- O orçamento de espera de `parallel_review` é global para os dois provedores. Em `select_one` e em cada etapa de `sequential_critique`, o timeout é aplicado à chamada correspondente.
+- O timeout limita a espera do orquestrador, mas Python não consegue encerrar à força um callback síncrono já iniciado. Adaptadores injetados precisam impor seu próprio timeout de rede/I/O; uma chamada que exceda o prazo pode terminar em segundo plano.
+- Validação de esquema e rejeição de redirects continuam obrigatórias nos adaptadores concretos.
 - Se um provedor falhar, retornar falha identificável ou usar fallback explicitamente permitido; nunca afirmar que dois modelos participaram se apenas um respondeu.
 
 ## 6. Integração com agentes

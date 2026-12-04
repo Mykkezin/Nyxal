@@ -15,6 +15,7 @@ Provider = Callable[[str], str]
 Synthesizer = Callable[[str, Mapping[str, str]], str]
 _ALLOWED = frozenset({"openai", "gemini"})
 _MODES = frozenset({"local_only", "select_one", "parallel_review", "sequential_critique"})
+MAX_TASK_CHARS = 12000
 
 
 @dataclass(frozen=True)
@@ -82,6 +83,10 @@ class NyxalMultiModelOrchestrator:
     No credentials, memory stores, tools, host actions, or network clients are
     created here. Adapters and the local Nyxal synthesizer are dependency-
     injected by the caller. This makes policy and failure behavior testable.
+
+    The timeout bounds how long this coordinator waits. Python cannot forcibly
+    stop an already-running synchronous callback; injected adapters must enforce
+    their own network/I/O timeout. A timed-out callback may finish in the background.
     """
 
     def __init__(self, *, timeout_seconds: float = 60.0, max_parallel: int = 2):
@@ -119,6 +124,9 @@ class NyxalMultiModelOrchestrator:
             raise ValueError("task is required")
         if mode not in _MODES:
             raise ValueError("unsupported orchestration mode")
+        task_text = task.strip()
+        if mode != "local_only" and len(task_text) > MAX_TASK_CHARS:
+            raise ValueError(f"task exceeds {MAX_TASK_CHARS} characters")
         supplied = dict(providers or {})
         if any(name not in _ALLOWED or not callable(adapter) for name, adapter in supplied.items()):
             raise ValueError("only injected OpenAI and Gemini adapters are accepted")
@@ -136,33 +144,39 @@ class NyxalMultiModelOrchestrator:
             adapter = supplied.get(selected_provider)
             if adapter is None:
                 return self._finish(mode, "provider_not_configured", (), None, started)
-            result = self._run_one(selected_provider, adapter, task.strip())
+            result = self._run_one(selected_provider, adapter, task_text)
             synthesis = None
             if result.success and synthesize is not None:
-                synthesis = self._safe_synthesis(synthesize, task.strip(), {result.provider: result.text})
+                synthesis = self._safe_synthesis(synthesize, task_text, {result.provider: result.text})
             return self._finish(
                 mode, "completed" if result.success else "provider_failed",
                 (result,), synthesis, started,
             )
 
         if mode == "parallel_review":
-            return self._parallel(task.strip(), supplied, synthesize, started)
+            if self.max_parallel < 2:
+                return self._finish(mode, "parallelism_limit", (), None, started)
+            return self._parallel(task_text, supplied, synthesize, started)
 
-        return self._sequential(task.strip(), supplied, synthesize, started)
+        return self._sequential(task_text, supplied, synthesize, started)
 
     def _parallel(self, task, providers, synthesize, started):
         names = [name for name in ("openai", "gemini") if name in providers]
         if not names:
             return self._finish("parallel_review", "no_provider_configured", (), None, started)
-        pool = ThreadPoolExecutor(max_workers=min(self.max_parallel, len(names)))
+        if len(names) != 2:
+            return self._finish("parallel_review", "both_providers_required", (), None, started)
+        pool = ThreadPoolExecutor(max_workers=2)
         futures: dict[str, Future] = {
             name: pool.submit(_invoke, name, providers[name], task)
             for name in names
         }
         results = []
+        deadline = monotonic() + self.timeout_seconds
         for name, future in futures.items():
+            remaining = max(0.0, deadline - monotonic())
             try:
-                results.append(future.result(timeout=self.timeout_seconds))
+                results.append(future.result(timeout=remaining))
             except FutureTimeout:
                 future.cancel()
                 results.append(ProviderResult(name, False, error="Timeout", elapsed_ms=int(self.timeout_seconds * 1000)))
@@ -179,6 +193,8 @@ class NyxalMultiModelOrchestrator:
         names = [name for name in ("openai", "gemini") if name in providers]
         if not names:
             return self._finish("sequential_critique", "no_provider_configured", (), None, started)
+        if len(names) != 2:
+            return self._finish("sequential_critique", "both_providers_required", (), None, started)
         results = []
         first = names[0]
         first_result = self._run_one(first, providers[first], task)
