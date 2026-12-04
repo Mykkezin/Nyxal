@@ -56,7 +56,42 @@ def _rsa_fixture(bits: int = 2048, exponent: bytes = b"\x01\x00\x01") -> str:
     return "ssh-rsa " + base64.b64encode(blob).decode("ascii")
 
 
+def _detectar_recursos_com_fixture(
+    cgroup_text: str,
+    mountinfo_text: str | None,
+    *,
+    afinidade: set[int],
+    negados: frozenset[str] = frozenset(),
+) -> tuple[int, int]:
+    leitura_original = Path.read_text
+
+    def leitura_fixture(caminho: Path, *args: object, **kwargs: object) -> str:
+        nome = str(caminho)
+        if nome == "/proc/self/cgroup":
+            return cgroup_text
+        if nome == "/proc/self/mountinfo":
+            if mountinfo_text is None:
+                raise PermissionError("mountinfo indisponível")
+            return mountinfo_text
+        if nome in negados:
+            raise PermissionError("leitura de cgroup negada")
+        return leitura_original(caminho, *args, **kwargs)
+
+    with (
+        patch.object(Path, "read_text", autospec=True, side_effect=leitura_fixture),
+        patch("nixal_vps.os.sched_getaffinity", return_value=afinidade),
+    ):
+        return VpsNyxOS.recursos_disponiveis()
+
+
 class VpsNyxOSTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._recursos_patch = patch.object(
+            VpsNyxOS, "recursos_disponiveis", return_value=(32768, 16)
+        )
+        self._recursos_patch.start()
+        self.addCleanup(self._recursos_patch.stop)
+
     def test_provisionar_inclui_canal_virtio_para_qemu_guest_agent(self) -> None:
         with tempfile.TemporaryDirectory() as diretorio:
             raiz = Path(diretorio)
@@ -225,13 +260,13 @@ class VpsNyxOSTest(unittest.TestCase):
             imagem = storage / "base.img"
             imagem.write_bytes(b"fixture image")
             casos = (
-                {"memory_mb": True},
-                {"memory_mb": 32769},
-                {"vcpus": False},
-                {"vcpus": 17},
-                {"disk_gb": 257},
-                {"disk_gb": 8.0},
-                {"autostart": "true"},
+                ({"memory_mb": True}, "memoria_vps_invalida"),
+                ({"memory_mb": 32769}, "memoria_vps_invalida"),
+                ({"vcpus": False}, "vcpus_vps_invalido"),
+                ({"vcpus": 17}, "vcpus_vps_invalido"),
+                ({"disk_gb": 257}, "disco_vps_invalido"),
+                ({"disk_gb": 8.0}, "disco_vps_invalido"),
+                ({"autostart": "true"}, "autostart_vps_invalido"),
             )
             with patch.object(VpsNyxOS, "STORAGE", storage):
                 vps = VpsNyxOS()
@@ -239,9 +274,9 @@ class VpsNyxOSTest(unittest.TestCase):
                     patch.object(vps, "_tool", return_value="/usr/bin/fake-tool") as tool,
                     patch("nixal_vps.subprocess.run") as run,
                 ):
-                    for parametros in casos:
+                    for parametros, motivo in casos:
                         with self.subTest(parametros=parametros):
-                            with self.assertRaises(ValueError):
+                            with self.assertRaisesRegex(ValueError, motivo):
                                 vps.provisionar(
                                     nome="vps-teste",
                                     image_path=str(imagem),
@@ -251,6 +286,59 @@ class VpsNyxOSTest(unittest.TestCase):
                     tool.assert_not_called()
                     run.assert_not_called()
             self.assertEqual(set(storage.iterdir()), {imagem})
+
+    def test_provisionamento_rejeita_imagem_symlink_para_fora_do_storage(self) -> None:
+        with tempfile.TemporaryDirectory() as diretorio:
+            raiz = Path(diretorio)
+            storage = raiz / "storage"
+            storage.mkdir()
+            imagem_externa = raiz / "base.img"
+            imagem_externa.write_bytes(b"fixture image")
+            imagem_link = storage / "base-link.img"
+            imagem_link.symlink_to(imagem_externa)
+            with patch.object(VpsNyxOS, "STORAGE", storage):
+                vps = VpsNyxOS()
+                with patch.object(vps, "_tool") as tool:
+                    with self.assertRaisesRegex(ValueError, "imagem_vps_link_simbolico"):
+                        vps.provisionar(
+                            nome="vps-teste",
+                            image_path=str(imagem_link),
+                            ssh_public_key=_ed25519_fixture(),
+                        )
+                    tool.assert_not_called()
+
+    def test_provisionamento_rejeita_symlink_em_diretorio_intermediario(self) -> None:
+        with tempfile.TemporaryDirectory() as diretorio:
+            raiz = Path(diretorio)
+            storage = raiz / "storage"
+            destino = storage / "dados"
+            destino.mkdir(parents=True)
+            (destino / "base.img").write_bytes(b"fixture image")
+            atalho = storage / "atalho"
+            atalho.symlink_to(destino, target_is_directory=True)
+            with patch.object(VpsNyxOS, "STORAGE", storage):
+                vps = VpsNyxOS()
+                with patch.object(vps, "_tool") as tool:
+                    with self.assertRaisesRegex(ValueError, "imagem_vps_link_simbolico"):
+                        vps.provisionar(
+                            nome="vps-teste",
+                            image_path=str(atalho / "base.img"),
+                            ssh_public_key=_ed25519_fixture(),
+                        )
+                    tool.assert_not_called()
+
+    def test_caminhos_relativos_continuam_validos_apos_normalizacao_do_storage(self) -> None:
+        with tempfile.TemporaryDirectory() as diretorio:
+            raiz = Path(diretorio)
+            storage = raiz / "storage"
+            storage.mkdir()
+            imagem = storage / "base.img"
+            imagem.write_bytes(b"fixture image")
+            with patch("nixal_vps.os.getcwd", return_value=str(raiz)):
+                primeiro = VpsNyxOS._validar_imagem_no_storage("storage/base.img", "storage")
+                segundo = VpsNyxOS._validar_imagem_no_storage("storage/base.img", str(storage.resolve()))
+            self.assertEqual(primeiro, imagem.resolve())
+            self.assertEqual(segundo, primeiro)
 
     def test_provisionamento_rejeita_imagem_fora_do_storage(self) -> None:
         with tempfile.TemporaryDirectory() as diretorio:
@@ -269,6 +357,100 @@ class VpsNyxOSTest(unittest.TestCase):
                             ssh_public_key=_ed25519_fixture(),
                         )
                     tool.assert_not_called()
+
+    def test_recursos_cgroup_v2_usa_ancestrais_e_preserva_nome_com_escape_literal(self) -> None:
+        with tempfile.TemporaryDirectory() as diretorio:
+            mount = Path(diretorio) / "cgroup2"
+            leaf = mount / "tenant\\040azul" / "job"
+            leaf.mkdir(parents=True)
+            ancestral = leaf.parent
+            (ancestral / "memory.max").write_text(str(1024 * 1024 * 1024), encoding="ascii")
+            (ancestral / "memory.current").write_text(str(128 * 1024 * 1024), encoding="ascii")
+            (leaf / "memory.max").write_text(str(2 * 1024 * 1024 * 1024), encoding="ascii")
+            (leaf / "memory.current").write_text(str(256 * 1024 * 1024), encoding="ascii")
+            (ancestral / "cpu.max").write_text("100000 100000", encoding="ascii")
+            (leaf / "cpu.max").write_text("max 100000", encoding="ascii")
+            mountinfo = f"29 23 0:42 / {mount} rw - cgroup2 cgroup rw\n"
+            cgroup = "0::/tenant\\040azul/job\n"
+            self._recursos_patch.stop()
+            try:
+                recursos = _detectar_recursos_com_fixture(
+                    cgroup, mountinfo, afinidade=set(range(8))
+                )
+            finally:
+                self._recursos_patch.start()
+            self.assertEqual(recursos, (896, 1))
+
+    def test_recursos_hibridos_usam_memoria_v2_cpu_v1_e_afinidade(self) -> None:
+        with tempfile.TemporaryDirectory() as diretorio:
+            raiz = Path(diretorio)
+            mount_v2 = raiz / "cgroup2"
+            mount_cpu_v1 = raiz / "cpu"
+            leaf_v2 = mount_v2 / "tenant" / "job"
+            leaf_cpu = mount_cpu_v1 / "tenant" / "job"
+            leaf_v2.mkdir(parents=True)
+            leaf_cpu.mkdir(parents=True)
+            (leaf_v2 / "memory.max").write_text(str(2048 * 1024 * 1024), encoding="ascii")
+            (leaf_v2 / "memory.current").write_text(str(512 * 1024 * 1024), encoding="ascii")
+            # Em cgroup v1 os arquivos de quota existem em todos os níveis;
+            # a quota do ancestral é a restrição efetiva neste fixture.
+            (mount_cpu_v1 / "cpu.cfs_quota_us").write_text("-1", encoding="ascii")
+            (mount_cpu_v1 / "cpu.cfs_period_us").write_text("100000", encoding="ascii")
+            (leaf_cpu.parent / "cpu.cfs_quota_us").write_text("200000", encoding="ascii")
+            (leaf_cpu.parent / "cpu.cfs_period_us").write_text("100000", encoding="ascii")
+            (leaf_cpu / "cpu.cfs_quota_us").write_text("300000", encoding="ascii")
+            (leaf_cpu / "cpu.cfs_period_us").write_text("100000", encoding="ascii")
+            mountinfo = (
+                f"29 23 0:42 / {mount_v2} rw - cgroup2 cgroup rw\n"
+                f"30 23 0:43 / {mount_cpu_v1} rw - cgroup cgroup rw,cpu,cpuacct\n"
+            )
+            cgroup = "0::/tenant/job\n2:cpu,cpuacct:/tenant/job\n"
+            self._recursos_patch.stop()
+            try:
+                recursos = _detectar_recursos_com_fixture(
+                    cgroup, mountinfo, afinidade={0}
+                )
+            finally:
+                self._recursos_patch.start()
+            self.assertEqual(recursos, (1536, 1))
+
+    def test_recursos_cgroup_falham_fechado_se_mountinfo_ou_limite_forem_ilegiveis(self) -> None:
+        with tempfile.TemporaryDirectory() as diretorio:
+            mount = Path(diretorio) / "cgroup2"
+            leaf = mount / "tenant" / "job"
+            leaf.mkdir(parents=True)
+            (leaf / "memory.max").write_text(str(1024 * 1024 * 1024), encoding="ascii")
+            (leaf / "memory.current").write_text(str(128 * 1024 * 1024), encoding="ascii")
+            mountinfo = f"29 23 0:42 / {mount} rw - cgroup2 cgroup rw\n"
+            cgroup = "0::/tenant/job\n"
+
+            self._recursos_patch.stop()
+            try:
+                with self.assertRaisesRegex(RuntimeError, "recursos_vps_indisponiveis"):
+                    _detectar_recursos_com_fixture(
+                        cgroup, None, afinidade={0, 1}
+                    )
+                with self.assertRaisesRegex(RuntimeError, "recursos_vps_indisponiveis"):
+                    _detectar_recursos_com_fixture(
+                        cgroup,
+                        mountinfo,
+                        afinidade={0, 1},
+                        negados=frozenset({str(leaf / "memory.max")}),
+                    )
+            finally:
+                self._recursos_patch.start()
+
+    def testrecursos_disponiveis_retorna_limites_validos(self) -> None:
+        # Este teste avalia o detector real; os demais usam recursos mockados.
+        self._recursos_patch.stop()
+        try:
+            memoria, cpus = VpsNyxOS.recursos_disponiveis()
+        finally:
+            self._recursos_patch.start()
+        self.assertGreaterEqual(memoria, 0)
+        self.assertGreaterEqual(cpus, 1)
+        self.assertLessEqual(memoria, 32768)
+        self.assertLessEqual(cpus, 16)
 
     def test_contexto(self) -> None:
         contexto = VpsNyxOS().contexto()

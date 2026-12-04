@@ -233,6 +233,7 @@ jobs:
           timed_out = False
           runner_error = None
           container_name = None
+          process = None
 
           try:
               with stdout_path.open("w", encoding="utf-8") as stdout, stderr_path.open(
@@ -246,6 +247,9 @@ jobs:
                   )
                   comando = [
                       "docker", "run", "--rm",
+                      "--log-driver", "local",
+                      "--log-opt", "max-size=10m",
+                      "--log-opt", "max-file=3",
                       "--name", container_name,
                       "--network", "none",
                       "--read-only",
@@ -256,8 +260,9 @@ jobs:
                       "--memory-swap=1g",
                       "--cpus=1",
                       "--user", "65534:65534",
-                      "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=64m,uid=65534,gid=65534,mode=1777",
-                      "--env", "HOME=/tmp",
+                      "--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=64m,uid=65534,gid=65534,mode=1777",
+                      "--tmpfs", "/home/nyxal-lab:rw,noexec,nosuid,nodev,size=64m,uid=65534,gid=65534,mode=0700",
+                      "--env", "HOME=/home/nyxal-lab",
                       "--env", "PYTHONDONTWRITEBYTECODE=1",
                       "--mount",
                       "type=bind,src=" + str(lab_root / "experimento")
@@ -301,6 +306,20 @@ jobs:
                           timeout=10,
                           check=False,
                       )
+                  except Exception:
+                      pass
+              if process is not None:
+                  try:
+                      process.wait(timeout=5)
+                  except subprocess.TimeoutExpired:
+                      try:
+                          process.kill()
+                      except Exception:
+                          pass
+                      try:
+                          process.wait(timeout=5)
+                      except Exception:
+                          pass
                   except Exception:
                       pass
 

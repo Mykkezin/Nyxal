@@ -112,13 +112,22 @@ def main() -> int:
         '"--memory-swap=1g"',
         '"--cpus=1"',
         '"--user", "65534:65534"',
-        '"--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=64m,uid=65534,gid=65534,mode=1777"',
+        '"--log-driver", "local"',
+        '"--log-opt", "max-size=10m"',
+        '"--log-opt", "max-file=3"',
+        '"--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=64m,uid=65534,gid=65534,mode=1777"',
+        '"--tmpfs", "/home/nyxal-lab:rw,noexec,nosuid,nodev,size=64m,uid=65534,gid=65534,mode=0700"',
     ):
         assert requisito in workflow, requisito
     assert 'dst=/work/resultado' not in workflow
+    assert '"--env", "HOME=/home/nyxal-lab"' in workflow
     assert "resource.RLIMIT_FSIZE" in workflow
     assert "limitar_saida_do_cliente_docker" in workflow
     assert "16 * 1024 * 1024" in workflow
+    assert "finally:" in workflow
+    assert '"docker", "rm", "--force", container_name' in workflow
+    assert "process.wait(timeout=5)" in workflow
+    assert "process.kill()" in workflow
 
     invalido = (
         laboratorio.extrair_resultado_dos_logs(
