@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
@@ -12,6 +13,7 @@ from nixal_tool_use import (
     NotasLembretesNixOS, consultar_home_assistant, consultar_metar_taf,
     consultar_notam_aisweb, consultar_cartas_aisweb,
     ler_arquivo_usuario, buscar_arquivos, executar_diagnostico, _DuckDuckGoResults,
+    _reservar_limite_aisweb,
 )
 
 
@@ -103,9 +105,10 @@ class TestFerramentasNyxal(unittest.TestCase):
         with patch.dict(os.environ, {
             "NYXAL_AISWEB_API_KEY": "test-key",
             "NYXAL_AISWEB_API_PASS": "test-pass",
-        }, clear=True), patch("nixal_tool_use.build_opener", return_value=opener):
+        }, clear=True), patch("nixal_tool_use.build_opener", return_value=opener), patch("nixal_tool_use._reservar_limite_aisweb", return_value=(True, 0)):
             result = consultar_notam_aisweb("SBSP,SBGR")
         self.assertTrue(result["sucesso"])
+        self.assertEqual(result["atribuicao_fonte"], "Fonte: Departamento de Controle do Espaço Aéreo - DECEA")
         records = result["dados"]["notams"]["notam"]
         self.assertEqual(len(records), 2)
         self.assertEqual(records[0]["icaoCode"], "SBSP")
@@ -128,6 +131,71 @@ class TestFerramentasNyxal(unittest.TestCase):
         self.assertEqual(result["estado"], "configuracao_pendente")
         opener.assert_not_called()
 
+    def test_limite_local_aisweb_bloqueia_41a_chamada_e_expira_em_60_segundos(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            diretorio = Path(tmp)
+            instante = 1_800_000_000.0
+            resultados = [
+                _reservar_limite_aisweb("chave-privada-de-teste", diretorio=diretorio, agora=instante)
+                for _ in range(40)
+            ]
+            self.assertTrue(all(resultado == (True, 0) for resultado in resultados))
+            bloqueado = _reservar_limite_aisweb(
+                "chave-privada-de-teste", diretorio=diretorio, agora=instante,
+            )
+            self.assertEqual(bloqueado, (False, 60))
+            liberado = _reservar_limite_aisweb(
+                "chave-privada-de-teste", diretorio=diretorio, agora=instante + 60,
+            )
+            self.assertEqual(liberado, (True, 0))
+            banco = diretorio / "requisicoes.sqlite3"
+            self.assertEqual(banco.stat().st_mode & 0o777, 0o600)
+            self.assertNotIn(b"chave-privada-de-teste", banco.read_bytes())
+
+    def test_limite_local_aisweb_e_atomico_sob_concorrencia(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            diretorio = Path(tmp)
+            instante = 1_800_000_100.0
+            def reservar(_):
+                return _reservar_limite_aisweb(
+                    "chave-concorrente", diretorio=diretorio, agora=instante,
+                )
+            with ThreadPoolExecutor(max_workers=12) as executor:
+                resultados = list(executor.map(reservar, range(48)))
+            self.assertEqual(sum(1 for resultado in resultados if resultado[0] is True), 40)
+            self.assertEqual(sum(1 for resultado in resultados if resultado[0] is False), 8)
+            self.assertTrue(all(resultado is not None for resultado in resultados))
+
+    def test_aisweb_trata_http_429_e_retry_after(self):
+        from email.message import Message
+        from urllib.error import HTTPError
+        from unittest.mock import MagicMock
+
+        headers = Message()
+        headers["Retry-After"] = "12"
+        opener = MagicMock()
+        opener.open.side_effect = HTTPError(
+            "https://api.decea.mil.br/aisweb/?area=notam",
+            429,
+            "Too Many Requests",
+            headers,
+            None,
+        )
+        with patch.dict(os.environ, {
+            "NYXAL_AISWEB_API_KEY": "test-key",
+            "NYXAL_AISWEB_API_PASS": "test-pass",
+        }, clear=True), patch("nixal_tool_use.build_opener", return_value=opener), patch(
+            "nixal_tool_use._reservar_limite_aisweb", return_value=(True, 0),
+        ):
+            result = consultar_notam_aisweb("SBSP")
+        self.assertEqual(result["estado"], "limite_de_requisicoes")
+        self.assertEqual(result["status_http"], 429)
+        self.assertEqual(result["retry_after_segundos"], 12)
+        self.assertEqual(
+            result["atribuicao_fonte"],
+            "Fonte: Departamento de Controle do Espaço Aéreo - DECEA",
+        )
+
     def test_aisweb_rejeita_declaracao_xml_de_entidade(self):
         from unittest.mock import MagicMock
 
@@ -144,7 +212,7 @@ class TestFerramentasNyxal(unittest.TestCase):
         with patch.dict(os.environ, {
             "NYXAL_AISWEB_API_KEY": "fake-key",
             "NYXAL_AISWEB_API_PASS": "fake-pass",
-        }, clear=True), patch("nixal_tool_use.build_opener", return_value=opener):
+        }, clear=True), patch("nixal_tool_use.build_opener", return_value=opener), patch("nixal_tool_use._reservar_limite_aisweb", return_value=(True, 0)):
             result = consultar_notam_aisweb("SBSP")
         self.assertEqual(result["estado"], "xml_nao_permitido")
         self.assertNotIn("fake-key", json.dumps(result))
@@ -167,7 +235,7 @@ class TestFerramentasNyxal(unittest.TestCase):
         with patch.dict(os.environ, {
             "NYXAL_AISWEB_API_KEY": "fake-key",
             "NYXAL_AISWEB_API_PASS": "fake-pass",
-        }, clear=True), patch("nixal_tool_use.build_opener", return_value=opener):
+        }, clear=True), patch("nixal_tool_use.build_opener", return_value=opener), patch("nixal_tool_use._reservar_limite_aisweb", return_value=(True, 0)):
             result = consultar_notam_aisweb("SBSP")
         self.assertEqual(result["estado"], "resposta_muito_grande")
         self.assertNotIn("fake-key", json.dumps(result))
