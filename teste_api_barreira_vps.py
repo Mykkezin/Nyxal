@@ -166,6 +166,7 @@ class TesteBarreiraVpsIrreversivel(unittest.TestCase):
         action.assert_called_once_with(nome="delta", acao="autostart")
         self.assertEqual(status, 200)
         self.assertEqual(corpo.get("estado"), "acao_executada")
+
     def test_autostart_off_permanece_protegido_por_padrao(self) -> None:
         api.VPS_ACOES_PROTEGIDAS_HABILITADAS = False
         with patch.object(api.VPS_NYXOS, "action") as action:
