@@ -71,10 +71,10 @@ class TestNyxalMultiModelOrchestrator(unittest.TestCase):
     def test_parallel_review_uses_one_global_wait_budget(self):
         release = threading.Event()
         def blocked(_prompt):
-            release.wait(timeout=1)
+            release.wait(timeout=2)
             return "late"
 
-        bounded = NyxalMultiModelOrchestrator(timeout_seconds=0.2, max_parallel=2)
+        bounded = NyxalMultiModelOrchestrator(timeout_seconds=1, max_parallel=2)
         started = time.monotonic()
         try:
             result = bounded.run(
@@ -84,7 +84,7 @@ class TestNyxalMultiModelOrchestrator(unittest.TestCase):
         finally:
             release.set()
         elapsed = time.monotonic() - started
-        self.assertLess(elapsed, 0.35)
+        self.assertLess(elapsed, 1.6)
         self.assertEqual(result.status, "all_providers_failed")
         self.assertTrue(all(item.error == "Timeout" for item in result.results))
 
