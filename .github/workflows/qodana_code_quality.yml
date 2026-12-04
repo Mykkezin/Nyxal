@@ -23,7 +23,7 @@ jobs:
       - name: 'Qodana Scan'
         uses: JetBrains/qodana-action@v2026.2
         with:
-          pr-mode: false
+          pr-mode: ${{ github.event_name == 'pull_request' }}
           # qodana.yaml bootstrap creates this interpreter inside the linter container.
           # Keep the matching name in env below so the action forwards its value into Docker.
           env-vars-to-linter: QODANA_PYTHON_PATH
