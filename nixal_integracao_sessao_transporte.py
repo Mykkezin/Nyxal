@@ -275,10 +275,9 @@ class IntegracaoSessaoTransporteNixal:
                     "durante o processamento."
                 ),
                 sessao=sessao_id,
-                detalhes={
-                    "tipo": type(erro).__name__,
-                    "mensagem": str(erro),
-                },
+                # Exceções de integrações podem conter caminhos, URLs privadas
+                # ou valores de credenciais; preserve somente a classe do erro.
+                detalhes={"tipo": type(erro).__name__},
             )
 
         # --------------------------------------------------------

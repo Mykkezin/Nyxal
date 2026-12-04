@@ -8,6 +8,7 @@ Microetapa 56.5.2
 
 from __future__ import annotations
 
+import json
 from copy import deepcopy
 from typing import Any
 
@@ -119,7 +120,7 @@ class NucleoComFalha:
         _entrada: dict[str, Any],
     ) -> dict[str, Any]:
         raise RuntimeError(
-            "falha controlada"
+            "segredo_canario=NYXAL-PRIVATE-CANARY /home/usuario/.config/nyxal/nyxal.env"
         )
 
 
@@ -394,6 +395,16 @@ def main() -> None:
         resultado_falha.get("estado")
         == "nucleo_nao_respondeu",
         "30. falha do núcleo possui estado explícito",
+    )
+
+    check(
+        "NYXAL-PRIVATE-CANARY" not in json.dumps(resultado_falha, ensure_ascii=False),
+        "mensagem interna da exceção não é exposta na resposta do transporte",
+    )
+
+    check(
+        resultado_falha.get("tipo_erro") == "RuntimeError",
+        "classe da exceção permanece disponível para diagnóstico",
     )
 
     bloqueios = [
