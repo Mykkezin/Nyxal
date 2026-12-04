@@ -117,6 +117,12 @@ def main() -> int:
         assert requisito in workflow, requisito
     assert 'dst=/work/resultado' not in workflow
     assert '"--env", "HOME=/home/nyxal-lab"' in workflow
+    assert "import resource" in workflow
+    assert "resource.RLIMIT_FSIZE" in workflow
+    assert "limitar_saida_do_cliente_docker" in workflow
+    assert "16 * 1024 * 1024" in workflow
+    assert '"--memory-swap=1g"' in workflow
+    assert '"docker", "rm", "--force", container_name' in workflow
 
     invalido = (
         laboratorio.extrair_resultado_dos_logs(
