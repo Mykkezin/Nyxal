@@ -17,6 +17,7 @@ A implementação usa **libvirt/KVM** como hypervisor e o comando `virsh` para g
   - `POST /api/vps/provisionar`
 - `interface/index.html` — primeiro atalho Infinity funcional.
 - `deploy/vps/instalar_nyxos_vps.sh` — instala KVM/libvirt/virt-install/qemu-img em Debian/Ubuntu.
+- `deploy/vps/preparar_storage_vps.sh` — prepara um diretório de sistema com ACL restrita para `libvirt-qemu`.
 - `deploy/vps/preparar_base_ubuntu.sh` — baixa uma imagem oficial Ubuntu Server 24.04 para servir de base.
 - `teste_nixal_vps.py` — validações determinísticas da camada.
 
@@ -33,18 +34,29 @@ bash deploy/vps/instalar_nyxos_vps.sh
 
 Faça logout/login para os grupos `libvirt` e `kvm` entrarem na sessão.
 
-Depois:
+O QEMU do libvirt system normalmente executa com a conta isolada `libvirt-qemu`. A primeira tentativa histórica mostrou que essa conta não consegue atravessar a home do usuário. Por isso, os discos e a imagem base da VPS geral agora usam um diretório de sistema dedicado fora da home.
+
+Prepare o storage (o script exige confirmação, verifica a conta QEMU, a travessia do diretório pai, espaço livre e aplica ACL somente no novo diretório):
+
+```bash
+bash deploy/vps/preparar_storage_vps.sh
+```
+
+Depois baixe/verifique a imagem e reinicie a API para carregar a variável escrita no arquivo de ambiente do serviço:
 
 ```bash
 bash deploy/vps/preparar_base_ubuntu.sh
+systemctl --user restart nyxal-api.service
 virsh -c qemu:///system list --all
 ```
 
-A imagem base fica, por padrão, em:
+O caminho padrão da imagem base e dos novos artefatos é:
 
 ```text
-~/NyxOS/VPS/ubuntu-24.04-server-cloudimg-amd64.img
+/var/lib/libvirt/images/nyxos-vps-storage/ubuntu-24.04-server-cloudimg-amd64.img
 ```
+
+O helper não move, exclui nem altera imagens/discos antigos em `~/NyxOS/VPS`. Instalações que precisem preservar outro storage podem manter um override explícito de `NYXOS_VPS_STORAGE` no arquivo `~/.config/nyxal/nyxal.env`; o diretório escolhido ainda precisa ser acessível ao usuário `libvirt-qemu`.
 
 ## Provisionamento
 

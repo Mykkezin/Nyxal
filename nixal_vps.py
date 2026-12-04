@@ -27,7 +27,7 @@ class VpsNyxOS:
     STORAGE = Path(
         os.environ.get(
             "NYXOS_VPS_STORAGE",
-            str(Path.home() / "NyxOS" / "VPS"),
+            "/var/lib/libvirt/images/nyxos-vps-storage",
         )
     )
     NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$")
