@@ -61,7 +61,7 @@ Atenção de segurança: o endpoint de provisionamento exige Bearer mesmo em loo
 
 Na rota `POST /api/vps/action`, iniciar, desligar e reiniciar continuam disponíveis ao painel local por loopback. Destruir uma VM e alterar a política persistente de autostart (habilitar ou desabilitar) são ações protegidas: ficam bloqueadas por padrão e exigem a habilitação explícita de `NYXAL_VPS_ACACOES_IRREVERSIVEIS=true` **e** um Bearer válido. A variável de habilitação não substitui autenticação. A opção `autostart` enviada durante `POST /api/vps/provisionar` continua coberta pelo Bearer obrigatório dessa própria rota.
 
-A imagem precisa estar dentro do diretório de storage dedicado; imagens fora dele e caminhos por link simbólico são recusados. O provisionamento considera a memória disponível e as quotas de CPU do cgroup do processo (v1/v2), incluindo os ancestrais visíveis, além dos tetos de 32 GB/16 vCPUs. Quando os limites efetivos não podem ser determinados com segurança, a operação falha de forma conservadora. Tipos booleanos, floats e strings numéricas são recusados.
+A imagem precisa estar dentro do diretório de storage dedicado; imagens fora dele e caminhos por link simbólico são recusados. O provisionamento considera a memória disponível e as quotas de CPU do cgroup do processo (v1/v2), incluindo os ancestrais visíveis, além dos tetos de 32 GB/16 vCPUs. Sem quota cgroup de memória, usa MemAvailable do host e reserva 20% para o sistema. Uma hierarquia cgroup v2 que não possa ser mapeada para um diretório existente, ou limites que não possam ser lidos com segurança, bloqueiam o provisionamento. Tipos booleanos, floats e strings numéricas são recusados.
 
 O NyxOS cria um disco QCOW2 independente e registra a máquina no libvirt.
 
