@@ -11,6 +11,7 @@ O teste usa porta efêmera, sem tocar na API residente nem em estado operacional
 from __future__ import annotations
 
 import http.client
+import socket
 import json
 import sys
 import threading
@@ -73,6 +74,79 @@ class TesteBarreiraVpsIrreversivel(unittest.TestCase):
                 return resposta.status, {"_bruto": texto}
         finally:
             conexao.close()
+
+    def pos_bruto(
+        self,
+        corpo: bytes,
+        content_length: int,
+        *,
+        token: str | None = None,
+        path: str = "/api/vps/action",
+    ) -> tuple[int, dict]:
+        cabecalhos = [
+            f"POST {path} HTTP/1.1",
+            f"Host: {self.host}:{self.port}",
+            "Content-Type: application/json",
+            f"Content-Length: {content_length}",
+            "Connection: close",
+        ]
+        if token is not None:
+            cabecalhos.append(f"Authorization: Bearer {token}")
+        requisicao = ("\r\n".join(cabecalhos) + "\r\n\r\n").encode("ascii") + corpo
+        with socket.create_connection((self.host, self.port), timeout=3) as conexao:
+            conexao.sendall(requisicao)
+            conexao.shutdown(socket.SHUT_WR)
+            partes = []
+            while True:
+                bloco = conexao.recv(4096)
+                if not bloco:
+                    break
+                partes.append(bloco)
+        resposta = b"".join(partes).decode("utf-8", errors="replace")
+        cabecalho, _, texto = resposta.partition("\r\n\r\n")
+        try:
+            status = int(cabecalho.split("\r\n", 1)[0].split()[1])
+        except (IndexError, ValueError) as exc:
+            raise AssertionError(f"Resposta HTTP inválida: {resposta!r}") from exc
+        try:
+            payload = json.loads(texto)
+        except json.JSONDecodeError:
+            payload = {"_bruto": texto}
+        return status, payload
+
+    def test_acao_vps_rejeita_corpo_truncado_antes_do_executor(self) -> None:
+        corpo = b'{"nome":"delta","acao":"start"}'
+        with patch.object(
+            api.VPS_NYXOS, "action",
+            return_value={"sucesso": True, "estado": "acao_executada"},
+        ) as action:
+            status, resposta = self.pos_bruto(
+                corpo,
+                len(corpo) + 24,
+                path="/api/vps/action",
+            )
+        self.assertEqual(status, 400)
+        self.assertEqual(resposta.get("motivo"), "Corpo HTTP incompleto.")
+        action.assert_not_called()
+
+    def test_provisionamento_rejeita_json_ambiguo_antes_do_executor(self) -> None:
+        corpos = (
+            b'{"nome":"delta","nome":"delta-alt","image_path":"/tmp/base.img","ssh_public_key":"ssh-ed25519 chave"}',
+            b'{"nome":"delta","image_path":"/tmp/base.img","ssh_public_key":"ssh-ed25519 chave","memory_mb":NaN}',
+            b'{"nome":"delta","image_path":"/tmp/base.img","ssh_public_key":"ssh-ed25519 chave","disk_gb":Infinity}',
+        )
+        for corpo in corpos:
+            with self.subTest(corpo=corpo):
+                with patch.object(api.VPS_NYXOS, "provisionar") as provisionar:
+                    status, resposta = self.pos_bruto(
+                        corpo,
+                        len(corpo),
+                        token="segredo-de-teste",
+                        path="/api/vps/provisionar",
+                    )
+                self.assertEqual(status, 400, resposta)
+                self.assertIn(resposta.get("estado"), {"json_invalido", "entrada_invalida"})
+                provisionar.assert_not_called()
 
     def test_acao_irreversivel_negada_por_padrao_sem_habilitacao(self) -> None:
         api.VPS_ACOES_PROTEGIDAS_HABILITADAS = False
