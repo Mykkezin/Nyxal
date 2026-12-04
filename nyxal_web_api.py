@@ -1350,9 +1350,31 @@ class NyxalAPIHandler(BaseHTTPRequestHandler):
                 })
                 return
             try:
-                payload = json.loads(self.rfile.read(content_length).decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                self._send_json(400, {"estado": "entrada_visual_invalida", "motivo": "JSON UTF-8 inválido."})
+                bruto = self.rfile.read(content_length)
+                if len(bruto) != content_length:
+                    self._send_json(400, {
+                        "estado": "entrada_visual_invalida",
+                        "motivo": "Corpo HTTP incompleto.",
+                    })
+                    return
+                payload = json.loads(
+                    bruto.decode("utf-8"),
+                    object_pairs_hook=_json_objeto_sem_chaves_duplicadas,
+                    parse_constant=_json_constante_invalida,
+                )
+            except (
+                UnicodeDecodeError,
+                json.JSONDecodeError,
+                ValueError,
+                RecursionError,
+            ):
+                self._send_json(
+                    400,
+                    {
+                        "estado": "entrada_visual_invalida",
+                        "motivo": "O corpo precisa ser JSON UTF-8 válido, sem chaves duplicadas ou números não finitos.",
+                    },
+                )
                 return
             if not isinstance(payload, dict):
                 self._send_json(400, {"estado": "entrada_visual_invalida", "motivo": "O corpo precisa ser um objeto JSON."})
