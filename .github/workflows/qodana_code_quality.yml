@@ -34,3 +34,34 @@ jobs:
           QODANA_ENDPOINT: 'https://qodana.cloud'
           # Container path created by the qodana.yaml bootstrap (Python 3.12), not a runner path.
           QODANA_PYTHON_PATH: /data/cache/conda/envs/qodana-env/bin/python
+      # Qodana Action v2026.2 catches report-upload errors and emits a warning.
+      # Downloading the named artifact makes publication failure fail this job.
+      - name: 'Download Qodana report for publication check'
+        uses: actions/download-artifact@v4
+        with:
+          name: qodana-report
+          path: ${{ runner.temp }}/qodana-report-verification
+      - name: 'Verify Qodana report archive'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/qodana-report-verification/qodana-report.zip" <<'PY'
+          from pathlib import Path
+          from zipfile import BadZipFile, ZipFile
+          import sys
+
+          report = Path(sys.argv[1])
+          if not report.is_file() or report.stat().st_size == 0:
+              raise SystemExit("Qodana report artifact is missing or empty")
+
+          try:
+              with ZipFile(report) as archive:
+                  files = [name for name in archive.namelist() if not name.endswith("/")]
+                  if not files:
+                      raise SystemExit("Qodana report archive contains no files")
+                  bad_member = archive.testzip()
+                  if bad_member is not None:
+                      raise SystemExit(f"Qodana report archive is corrupt: {bad_member}")
+          except BadZipFile as exc:
+              raise SystemExit(f"Qodana report is not a valid ZIP archive: {exc}") from exc
+          PY
