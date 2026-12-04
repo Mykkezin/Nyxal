@@ -138,6 +138,64 @@ class TestAuditoriaDefesaDuravel(unittest.TestCase):
         self.assertFalse(resultado["sucesso"])
         self.assertEqual(self.caminho.read_bytes(), adulterado)
 
+    def test_campos_de_enum_com_tipos_json_invalidos_falham_fechado(self) -> None:
+        mutacoes = (
+            ("tipo", lambda item: item.__setitem__("tipo", [])),
+            ("fonte", lambda item: item.__setitem__("fonte_sinal", {})),
+            ("severidade", lambda item: item.__setitem__("severidade", [])),
+            (
+                "tipo_recomendacao",
+                lambda item: item["recomendacoes"][0].__setitem__("tipo", []),
+            ),
+            (
+                "estado_plano",
+                lambda item: item["planos_dry_run"][0].__setitem__("estado", {}),
+            ),
+            (
+                "tipo_plano",
+                lambda item: item["planos_dry_run"][0].__setitem__("tipo", []),
+            ),
+        )
+        for nome, mutar in mutacoes:
+            with self.subTest(campo=nome):
+                caminho = self.root / nome / "eventos.jsonl"
+                auditoria = RegistroAuditoriaDefesaNixOS(caminho)
+                self.assertTrue(auditoria.registrar(evento())["sucesso"])
+                registro = json.loads(caminho.read_text(encoding="utf-8").strip())
+                mutar(registro)
+                sem_hash = dict(registro)
+                sem_hash.pop("entry_hash", None)
+                registro["entry_hash"] = hashlib.sha256(
+                    json.dumps(
+                        sem_hash,
+                        ensure_ascii=False,
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    ).encode("utf-8")
+                ).hexdigest()
+                adulterado = (
+                    json.dumps(
+                        registro,
+                        ensure_ascii=False,
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    )
+                    + "\\n"
+                )
+                caminho.write_text(adulterado, encoding="utf-8")
+                bytes_adulterados = caminho.read_bytes()
+
+                self.assertFalse(auditoria.contexto()["integridade_verificada"])
+                resultado = auditoria.registrar(evento(2))
+                self.assertFalse(resultado["sucesso"])
+                self.assertEqual(caminho.read_bytes(), bytes_adulterados)
+
+    def test_limites_do_construtor_rejeitam_booleanos(self) -> None:
+        with self.assertRaises(ValueError):
+            RegistroAuditoriaDefesaNixOS(self.caminho, max_bytes=True)
+        with self.assertRaises(ValueError):
+            RegistroAuditoriaDefesaNixOS(self.caminho, max_registros=True)
+
     def test_chave_json_duplicada_e_rejeitada(self) -> None:
         self.assertTrue(self.auditoria.registrar(evento())["sucesso"])
         original = self.caminho.read_text(encoding="utf-8").strip()
