@@ -431,6 +431,68 @@ class VpsNyxOS:
                 raise
         return seed
 
+    @staticmethod
+    def _recursos_disponiveis() -> tuple[int, int]:
+        """Retorna RAM/CPU utilizáveis, respeitando limites cgroup v2/v1.
+
+        O limite do container/cgroup tem precedência sobre a capacidade física
+        do host. Valores inválidos ou ilimitados usam o fallback conservador.
+        """
+        memoria_mb: int | None = None
+        cpus: int | None = None
+
+        # cgroup v2
+        try:
+            limite = Path("/sys/fs/cgroup/memory.max").read_text(encoding="ascii").strip()
+            atual = Path("/sys/fs/cgroup/memory.current").read_text(encoding="ascii").strip()
+            if limite != "max":
+                limite_bytes = int(limite)
+                atual_bytes = int(atual)
+                disponivel = max(0, limite_bytes - atual_bytes)
+                memoria_mb = disponivel // (1024 * 1024)
+        except (OSError, ValueError):
+            pass
+        try:
+            quota = int(Path("/sys/fs/cgroup/cpu.max").read_text(encoding="ascii").split()[0])
+            periodo = int(Path("/sys/fs/cgroup/cpu.max").read_text(encoding="ascii").split()[1])
+            if quota > 0 and periodo > 0:
+                cpus = max(1, quota // periodo)
+        except (OSError, ValueError, IndexError):
+            pass
+
+        # cgroup v1, quando v2 não está disponível.
+        if memoria_mb is None:
+            try:
+                limite = int(Path("/sys/fs/cgroup/memory/memory.limit_in_bytes").read_text(encoding="ascii").strip())
+                atual = int(Path("/sys/fs/cgroup/memory/memory.usage_in_bytes").read_text(encoding="ascii").strip())
+                if 0 < limite < (1 << 60):
+                    memoria_mb = max(0, limite - atual) // (1024 * 1024)
+            except (OSError, ValueError):
+                pass
+        if cpus is None:
+            try:
+                quota = int(Path("/sys/fs/cgroup/cpu/cpu.cfs_quota_us").read_text(encoding="ascii").strip())
+                periodo = int(Path("/sys/fs/cgroup/cpu/cpu.cfs_period_us").read_text(encoding="ascii").strip())
+                if quota > 0 and periodo > 0:
+                    cpus = max(1, quota // periodo)
+            except (OSError, ValueError):
+                pass
+
+        if memoria_mb is None:
+            try:
+                memoria_fisica_mb = int(
+                    os.sysconf("SC_PAGE_SIZE")
+                    * os.sysconf("SC_PHYS_PAGES")
+                    / (1024 * 1024)
+                )
+                memoria_mb = max(0, int(memoria_fisica_mb * 0.8))
+            except (AttributeError, OSError, ValueError):
+                memoria_mb = 4096
+        if cpus is None:
+            cpus = max(1, os.cpu_count() or 1)
+
+        return min(32768, memoria_mb), min(16, cpus)
+
     def provisionar(
         self,
         *,
@@ -448,16 +510,7 @@ class VpsNyxOS:
             raise ValueError("image_path_obrigatorio")
         # Rejeita bool, float e strings numéricas: conversões implícitas aqui
         # escondem payloads inválidos e podem ampliar recursos sem intenção.
-        try:
-            memoria_fisica_mb = int(
-                os.sysconf("SC_PAGE_SIZE")
-                * os.sysconf("SC_PHYS_PAGES")
-                / (1024 * 1024)
-            )
-        except (AttributeError, OSError, ValueError):
-            memoria_fisica_mb = 32768
-        max_memoria_mb = min(32768, int(memoria_fisica_mb * 0.8))
-        max_vcpus = min(16, os.cpu_count() or 1)
+        max_memoria_mb, max_vcpus = self._recursos_disponiveis()
         if (
             isinstance(memory_mb, bool)
             or not isinstance(memory_mb, int)
@@ -484,8 +537,18 @@ class VpsNyxOS:
             raise ValueError("ssh_public_key_obrigatoria")
         ssh_public_key = self._validar_chave_ssh(ssh_public_key)
 
-        source = Path(image_path).expanduser().resolve()
-        storage_raiz = Path(self.STORAGE).expanduser().resolve()
+        # Validar o caminho lexical antes do resolve: symlink que aponta
+        # para fora não pode ser legitimado pela resolução do destino.
+        source_lexical = Path(image_path).expanduser()
+        storage_lexical = Path(self.STORAGE).expanduser()
+        if source_lexical.is_symlink():
+            raise ValueError("imagem_vps_link_simbolico")
+        try:
+            source_lexical.relative_to(storage_lexical)
+        except ValueError as erro:
+            raise ValueError("imagem_fora_storage_vps") from erro
+        source = source_lexical.resolve(strict=True)
+        storage_raiz = storage_lexical.resolve(strict=True)
         try:
             source.relative_to(storage_raiz)
         except ValueError as erro:
