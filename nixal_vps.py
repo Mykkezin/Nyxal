@@ -433,21 +433,25 @@ class VpsNyxOS:
 
     @staticmethod
     def _recursos_disponiveis() -> tuple[int, int]:
-        """Calcula RAM/CPU disponíveis usando o cgroup real do processo.
+        """Calcula RAM e CPUs efetivos nas hierarquias cgroup do processo.
 
-        A associação é obtida de /proc/self/cgroup e /proc/self/mountinfo.
-        Os limites finitos são avaliados no cgroup atual e em todos os
-        ancestrais visíveis. Se uma hierarquia presente não puder ser
-        resolvida, o resultado é conservador para impedir overcommit.
+        Memória e CPU são resolvidas independentemente: hosts híbridos podem
+        expor um controlador em cgroup v2 e outro em cgroup v1. Limites são
+        herdados dos ancestrais visíveis e sempre combinados com a afinidade
+        efetiva. Leituras negadas ou hierarquias não resolvidas falham fechadas.
         """
 
         def ler(path: Path) -> str | None:
             try:
                 return path.read_text(encoding="ascii").strip()
-            except (OSError, UnicodeError):
+            except FileNotFoundError:
                 return None
+            except (OSError, UnicodeError) as erro:
+                raise RuntimeError("recursos_vps_indisponiveis") from erro
 
         def decodificar_mount_path(value: str) -> str:
+            # Apenas campos de mountinfo usam escapes octais. /proc/self/cgroup
+            # contém o caminho literal e não deve ser decodificado.
             return re.sub(
                 r"\\([0-7]{3})",
                 lambda match: chr(int(match.group(1), 8)),
@@ -459,9 +463,11 @@ class VpsNyxOS:
             cgroup_mount_root: str,
             cgroup_mount_point: str,
         ) -> Path | None:
-            cgroup = PurePosixPath(decodificar_mount_path(cgroup_path))
-            root = PurePosixPath(decodificar_mount_path(cgroup_mount_root))
-            mount = Path(decodificar_mount_path(cgroup_mount_point))
+            cgroup = PurePosixPath(cgroup_path)
+            root = PurePosixPath(cgroup_mount_root)
+            mount = Path(cgroup_mount_point)
+            if not cgroup.is_absolute() or not root.is_absolute():
+                return None
             if ".." in cgroup.parts or ".." in root.parts:
                 return None
 
@@ -470,8 +476,8 @@ class VpsNyxOS:
             elif root == PurePosixPath("/") or cgroup == root or cgroup.is_relative_to(root):
                 relativo = cgroup.relative_to(root)
             else:
-                # Em namespaces de cgroup, /proc/self/cgroup pode ser relativo
-                # à raiz exposta no mount, enquanto mountinfo informa o root real.
+                # Em namespaces de cgroup, o caminho pode ser relativo à raiz
+                # exposta na montagem; mantenha os componentes originais.
                 relativo = PurePosixPath(*cgroup.parts[1:])
 
             candidato = mount.joinpath(*relativo.parts)
@@ -480,7 +486,7 @@ class VpsNyxOS:
             return candidato
 
         def ancestrais(cgroup_directory: Path, cgroup_mount_point: str):
-            raiz = Path(decodificar_mount_path(cgroup_mount_point))
+            raiz = Path(cgroup_mount_point)
             atual = cgroup_directory
             if atual != raiz and raiz not in atual.parents:
                 return
@@ -490,13 +496,14 @@ class VpsNyxOS:
                     break
                 atual = atual.parent
 
-        caminhos_v1: dict[str, str] = {}
-        caminho_v2: str | None = None
         try:
             linhas_cgroup = Path("/proc/self/cgroup").read_text(encoding="ascii").splitlines()
-        except (OSError, UnicodeError):
-            linhas_cgroup = []
+            linhas_mountinfo = Path("/proc/self/mountinfo").read_text(encoding="ascii").splitlines()
+        except (OSError, UnicodeError) as erro:
+            raise RuntimeError("recursos_vps_indisponiveis") from erro
 
+        caminhos_v1: dict[str, str] = {}
+        caminho_v2: str | None = None
         for linha in linhas_cgroup:
             partes = linha.split(":", 2)
             if len(partes) != 3:
@@ -509,10 +516,8 @@ class VpsNyxOS:
                     if controlador:
                         caminhos_v1[controlador] = caminho
 
-        try:
-            linhas_mountinfo = Path("/proc/self/mountinfo").read_text(encoding="ascii").splitlines()
-        except (OSError, UnicodeError):
-            linhas_mountinfo = []
+        if not linhas_cgroup or (caminho_v2 is None and not caminhos_v1):
+            raise RuntimeError("recursos_vps_indisponiveis")
 
         montagens: list[tuple[str, str, str, set[str]]] = []
         for linha in linhas_mountinfo:
@@ -530,110 +535,121 @@ class VpsNyxOS:
             if filesystem in {"cgroup", "cgroup2"}:
                 montagens.append((filesystem, mount_root, mount_point, opcoes))
 
-        limites_memoria_mb: list[int] = []
-        limites_cpus: list[int] = []
-        cgroup_detectado = False
-        hierarquia_nao_resolvida = False
+        if not montagens:
+            raise RuntimeError("recursos_vps_indisponiveis")
 
         montagens_v2 = [item for item in montagens if item[0] == "cgroup2"]
+        montagens_v1 = [item for item in montagens if item[0] == "cgroup"]
+
+        limites_memoria_mb: list[int] = []
+        limites_cpus: list[float] = []
+        memoria_v2_encontrada = False
+        cpu_v2_encontrada = False
+
+        # cgroup v2: examina os arquivos de cada controlador separadamente.
         if montagens_v2:
-            cgroup_detectado = True
             if caminho_v2 is None:
-                hierarquia_nao_resolvida = True
-            else:
-                for _filesystem, mount_root, mount_point, _opcoes in montagens_v2:
-                    diretorio = resolver_diretorio(caminho_v2, mount_root, mount_point)
-                    if diretorio is None:
-                        hierarquia_nao_resolvida = True
-                        continue
-                    for ancestral in ancestrais(diretorio, mount_point):
-                        limite_memoria = ler(ancestral / "memory.max")
-                        if limite_memoria not in (None, "max"):
+                raise RuntimeError("recursos_vps_indisponiveis")
+            for _filesystem, mount_root, mount_point, _opcoes in montagens_v2:
+                diretorio = resolver_diretorio(caminho_v2, mount_root, mount_point)
+                if diretorio is None:
+                    raise RuntimeError("recursos_vps_indisponiveis")
+                for ancestral in ancestrais(diretorio, mount_point):
+                    limite_memoria = ler(ancestral / "memory.max")
+                    if limite_memoria is not None:
+                        memoria_v2_encontrada = True
+                        if limite_memoria != "max":
                             uso_memoria = ler(ancestral / "memory.current")
+                            if uso_memoria is None:
+                                raise RuntimeError("recursos_vps_indisponiveis")
                             try:
                                 limite_bytes = int(limite_memoria)
-                                uso_bytes = int(uso_memoria) if uso_memoria is not None else -1
+                                uso_bytes = int(uso_memoria)
                                 if limite_bytes < 0 or uso_bytes < 0:
-                                    raise ValueError("limite cgroup v2 inválido")
-                                limites_memoria_mb.append(
-                                    max(0, limite_bytes - uso_bytes) // (1024 * 1024)
-                                )
-                            except ValueError:
-                                hierarquia_nao_resolvida = True
+                                    raise ValueError
+                            except ValueError as erro:
+                                raise RuntimeError("recursos_vps_indisponiveis") from erro
+                            limites_memoria_mb.append(
+                                max(0, limite_bytes - uso_bytes) // (1024 * 1024)
+                            )
 
-                        limite_cpu = ler(ancestral / "cpu.max")
-                        if limite_cpu is not None:
-                            partes_cpu = limite_cpu.split()
-                            if len(partes_cpu) == 2 and partes_cpu[0] != "max":
-                                try:
-                                    quota, periodo = int(partes_cpu[0]), int(partes_cpu[1])
-                                    if quota > 0 and periodo > 0:
-                                        limites_cpus.append(max(1, quota // periodo))
-                                except ValueError:
-                                    hierarquia_nao_resolvida = True
+                    limite_cpu = ler(ancestral / "cpu.max")
+                    if limite_cpu is not None:
+                        cpu_v2_encontrada = True
+                        partes_cpu = limite_cpu.split()
+                        if len(partes_cpu) != 2:
+                            raise RuntimeError("recursos_vps_indisponiveis")
+                        if partes_cpu[0] != "max":
+                            try:
+                                quota, periodo = int(partes_cpu[0]), int(partes_cpu[1])
+                                if quota <= 0 or periodo <= 0:
+                                    raise ValueError
+                            except ValueError as erro:
+                                raise RuntimeError("recursos_vps_indisponiveis") from erro
+                            limites_cpus.append(quota / periodo)
 
-        else:
-            montagens_v1 = [item for item in montagens if item[0] == "cgroup"]
-            for _filesystem, mount_root, mount_point, opcoes in montagens_v1:
-                controladores = {item for item in opcoes if item}
-                for controlador in ("memory", "cpu"):
-                    if controlador not in controladores:
-                        continue
-                    cgroup_detectado = True
-                    caminho = caminhos_v1.get(controlador)
-                    if caminho is None:
-                        hierarquia_nao_resolvida = True
-                        continue
-                    diretorio = resolver_diretorio(caminho, mount_root, mount_point)
-                    if diretorio is None:
-                        hierarquia_nao_resolvida = True
-                        continue
-                    for ancestral in ancestrais(diretorio, mount_point):
-                        if controlador == "memory":
-                            limite = ler(ancestral / "memory.limit_in_bytes")
+        # cgroup v1 pode fornecer qualquer controlador ausente no v2.
+        for _filesystem, mount_root, mount_point, opcoes in montagens_v1:
+            controladores = {item for item in opcoes if item}
+            for controlador in ("memory", "cpu"):
+                if controlador not in controladores:
+                    continue
+                if controlador == "memory" and memoria_v2_encontrada:
+                    continue
+                if controlador == "cpu" and cpu_v2_encontrada:
+                    continue
+
+                caminho = caminhos_v1.get(controlador)
+                if caminho is None:
+                    raise RuntimeError("recursos_vps_indisponiveis")
+                diretorio = resolver_diretorio(caminho, mount_root, mount_point)
+                if diretorio is None:
+                    raise RuntimeError("recursos_vps_indisponiveis")
+
+                for ancestral in ancestrais(diretorio, mount_point):
+                    if controlador == "memory":
+                        limite = ler(ancestral / "memory.limit_in_bytes")
+                        if limite is None:
+                            raise RuntimeError("recursos_vps_indisponiveis")
+                        try:
+                            limite_bytes = int(limite)
+                            if limite_bytes <= 0:
+                                raise ValueError
+                        except ValueError as erro:
+                            raise RuntimeError("recursos_vps_indisponiveis") from erro
+                        # cgroup v1 representa "ilimitado" com valores próximos
+                        # do teto inteiro; ainda assim a leitura foi confirmada.
+                        if limite_bytes < (1 << 60):
                             uso = ler(ancestral / "memory.usage_in_bytes")
-                            if limite is not None:
-                                try:
-                                    limite_bytes = int(limite)
-                                    uso_bytes = int(uso) if uso is not None else -1
-                                    # cgroup v1 representa "ilimitado" com
-                                    # valores próximos ao teto inteiro.
-                                    if 0 < limite_bytes < (1 << 60):
-                                        if uso_bytes < 0:
-                                            raise ValueError("uso cgroup v1 indisponível")
-                                        limites_memoria_mb.append(
-                                            max(0, limite_bytes - uso_bytes) // (1024 * 1024)
-                                        )
-                                except ValueError:
-                                    hierarquia_nao_resolvida = True
-                        else:
-                            quota = ler(ancestral / "cpu.cfs_quota_us")
-                            periodo = ler(ancestral / "cpu.cfs_period_us")
-                            if quota is not None and periodo is not None:
-                                try:
-                                    quota_us, periodo_us = int(quota), int(periodo)
-                                    if quota_us > 0 and periodo_us > 0:
-                                        limites_cpus.append(max(1, quota_us // periodo_us))
-                                except ValueError:
-                                    hierarquia_nao_resolvida = True
-
-        if hierarquia_nao_resolvida:
-            # Não substituir um cgroup ilegível pelo total físico do host.
-            return 0, 1
+                            if uso is None:
+                                raise RuntimeError("recursos_vps_indisponiveis")
+                            try:
+                                uso_bytes = int(uso)
+                                if uso_bytes < 0:
+                                    raise ValueError
+                            except ValueError as erro:
+                                raise RuntimeError("recursos_vps_indisponiveis") from erro
+                            limites_memoria_mb.append(
+                                max(0, limite_bytes - uso_bytes) // (1024 * 1024)
+                            )
+                    else:
+                        quota = ler(ancestral / "cpu.cfs_quota_us")
+                        periodo = ler(ancestral / "cpu.cfs_period_us")
+                        if quota is None or periodo is None:
+                            raise RuntimeError("recursos_vps_indisponiveis")
+                        try:
+                            quota_us, periodo_us = int(quota), int(periodo)
+                            if periodo_us <= 0:
+                                raise ValueError
+                            if quota_us > 0:
+                                limites_cpus.append(quota_us / periodo_us)
+                            elif quota_us != -1:
+                                raise ValueError
+                        except ValueError as erro:
+                            raise RuntimeError("recursos_vps_indisponiveis") from erro
 
         if limites_memoria_mb:
             memoria_mb = min(limites_memoria_mb)
-        elif cgroup_detectado:
-            # Há uma hierarquia cgroup, mas nenhum limite finito foi exposto.
-            try:
-                memoria_fisica_mb = int(
-                    os.sysconf("SC_PAGE_SIZE")
-                    * os.sysconf("SC_PHYS_PAGES")
-                    / (1024 * 1024)
-                )
-                memoria_mb = max(0, int(memoria_fisica_mb * 0.8))
-            except (AttributeError, OSError, ValueError):
-                memoria_mb = 0
         else:
             try:
                 memoria_fisica_mb = int(
@@ -642,18 +658,55 @@ class VpsNyxOS:
                     / (1024 * 1024)
                 )
                 memoria_mb = max(0, int(memoria_fisica_mb * 0.8))
-            except (AttributeError, OSError, ValueError):
-                memoria_mb = 0
+            except (AttributeError, OSError, ValueError) as erro:
+                raise RuntimeError("recursos_vps_indisponiveis") from erro
 
-        if limites_cpus:
-            cpus = min(limites_cpus)
-        else:
-            try:
-                cpus = len(os.sched_getaffinity(0))
-            except (AttributeError, OSError):
-                cpus = os.cpu_count() or 1
+        try:
+            cpus_afinidade = len(os.sched_getaffinity(0))
+        except (AttributeError, OSError):
+            cpus_afinidade = os.cpu_count() or 1
+        if cpus_afinidade < 1:
+            raise RuntimeError("recursos_vps_indisponiveis")
 
-        return min(32768, memoria_mb), min(16, max(1, cpus))
+        cpus_efetivas = min([float(cpus_afinidade), *limites_cpus])
+        max_vcpus = min(16, int(cpus_efetivas))
+        if max_vcpus < 1:
+            raise RuntimeError("recursos_vps_insuficientes")
+
+        return min(32768, memoria_mb), max_vcpus
+
+    @staticmethod
+    def _validar_imagem_no_storage(image_path: str, storage_path: str | Path) -> Path:
+        """Valida caminho lexical e real sem aceitar links simbólicos intermediários."""
+        caminho_imagem = Path(image_path).expanduser()
+        caminho_storage = Path(storage_path).expanduser()
+        source_lexical = Path(os.path.abspath(os.fspath(caminho_imagem)))
+        storage_lexical = Path(os.path.abspath(os.fspath(caminho_storage)))
+
+        if storage_lexical.is_symlink():
+            raise ValueError("storage_vps_link_simbolico")
+        try:
+            relativo = source_lexical.relative_to(storage_lexical)
+        except ValueError as erro:
+            raise ValueError("imagem_fora_storage_vps") from erro
+
+        candidato = storage_lexical
+        for componente in relativo.parts:
+            if componente in {"", "."}:
+                continue
+            candidato = candidato / componente
+            if candidato.is_symlink():
+                raise ValueError("imagem_vps_link_simbolico")
+
+        source = source_lexical.resolve(strict=True)
+        storage_real = storage_lexical.resolve(strict=True)
+        try:
+            source.relative_to(storage_real)
+        except ValueError as erro:
+            raise ValueError("imagem_fora_storage_vps") from erro
+        if not source.is_file():
+            raise FileNotFoundError("imagem_vps_nao_encontrada")
+        return source
 
     def provisionar(
         self,
@@ -699,22 +752,7 @@ class VpsNyxOS:
             raise ValueError("ssh_public_key_obrigatoria")
         ssh_public_key = self._validar_chave_ssh(ssh_public_key)
 
-        source_lexical = Path(image_path).expanduser()
-        storage_lexical = Path(self.STORAGE).expanduser()
-        if source_lexical.is_symlink():
-            raise ValueError("imagem_vps_link_simbolico")
-        try:
-            source_lexical.relative_to(storage_lexical)
-        except ValueError as erro:
-            raise ValueError("imagem_fora_storage_vps") from erro
-        source = source_lexical.resolve(strict=True)
-        storage_raiz = storage_lexical.resolve(strict=True)
-        try:
-            source.relative_to(storage_raiz)
-        except ValueError as erro:
-            raise ValueError("imagem_fora_storage_vps") from erro
-        if not source.is_file():
-            raise FileNotFoundError("imagem_vps_nao_encontrada")
+        source = self._validar_imagem_no_storage(image_path, self.STORAGE)
 
         if not self._tool("virt-install"):
             raise RuntimeError("virt_install_nao_instalado")
