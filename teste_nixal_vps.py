@@ -62,7 +62,7 @@ class VpsNyxOSTest(unittest.TestCase):
             raiz = Path(diretorio)
             storage = raiz / "storage"
             storage.mkdir()
-            imagem = raiz / "base.img"
+            imagem = storage / "base.img"
             imagem.write_bytes(b"fixture image")
             comandos: list[list[str]] = []
 
@@ -107,7 +107,7 @@ class VpsNyxOSTest(unittest.TestCase):
             raiz = Path(diretorio)
             storage = raiz / "storage"
             storage.mkdir()
-            imagem = raiz / "base.img"
+            imagem = storage / "base.img"
             imagem.write_bytes(b"fixture image")
             comandos: list[list[str]] = []
 
@@ -159,7 +159,7 @@ class VpsNyxOSTest(unittest.TestCase):
                 raiz = Path(diretorio)
                 storage = raiz / "storage"
                 storage.mkdir()
-                imagem = raiz / "base.img"
+                imagem = storage / "base.img"
                 imagem.write_bytes(b"fixture image")
 
                 def fake_run(command: list[str], **_kwargs: object):
@@ -216,6 +216,59 @@ class VpsNyxOSTest(unittest.TestCase):
                 else:
                     self.assertFalse(disco.exists())
                     self.assertFalse(seed.exists())
+
+    def test_provisionamento_rejeita_limites_e_tipos_ambiguos_antes_de_criar_artefatos(self) -> None:
+        with tempfile.TemporaryDirectory() as diretorio:
+            raiz = Path(diretorio)
+            storage = raiz / "storage"
+            storage.mkdir()
+            imagem = storage / "base.img"
+            imagem.write_bytes(b"fixture image")
+            casos = (
+                {"memory_mb": True},
+                {"memory_mb": 32769},
+                {"vcpus": False},
+                {"vcpus": 17},
+                {"disk_gb": 257},
+                {"disk_gb": 8.0},
+                {"autostart": "true"},
+            )
+            with patch.object(VpsNyxOS, "STORAGE", storage):
+                vps = VpsNyxOS()
+                with (
+                    patch.object(vps, "_tool", return_value="/usr/bin/fake-tool") as tool,
+                    patch("nixal_vps.subprocess.run") as run,
+                ):
+                    for parametros in casos:
+                        with self.subTest(parametros=parametros):
+                            with self.assertRaises(ValueError):
+                                vps.provisionar(
+                                    nome="vps-teste",
+                                    image_path=str(imagem),
+                                    ssh_public_key=_ed25519_fixture(),
+                                    **parametros,
+                                )
+                    tool.assert_not_called()
+                    run.assert_not_called()
+            self.assertEqual(list(storage.iterdir()), [])
+
+    def test_provisionamento_rejeita_imagem_fora_do_storage(self) -> None:
+        with tempfile.TemporaryDirectory() as diretorio:
+            raiz = Path(diretorio)
+            storage = raiz / "storage"
+            storage.mkdir()
+            imagem_externa = raiz / "base.img"
+            imagem_externa.write_bytes(b"fixture image")
+            with patch.object(VpsNyxOS, "STORAGE", storage):
+                vps = VpsNyxOS()
+                with patch.object(vps, "_tool") as tool:
+                    with self.assertRaisesRegex(ValueError, "imagem_fora_storage_vps"):
+                        vps.provisionar(
+                            nome="vps-teste",
+                            image_path=str(imagem_externa),
+                            ssh_public_key=_ed25519_fixture(),
+                        )
+                    tool.assert_not_called()
 
     def test_contexto(self) -> None:
         contexto = VpsNyxOS().contexto()
@@ -316,7 +369,7 @@ class VpsNyxOSTest(unittest.TestCase):
             raiz = Path(diretorio)
             storage = raiz / "storage"
             storage.mkdir()
-            imagem = raiz / "base.img"
+            imagem = storage / "base.img"
             imagem.write_bytes(b"fixture image")
             disco = storage / "vps-teste.qcow2"
             destino = storage / "destino-ausente.qcow2"
