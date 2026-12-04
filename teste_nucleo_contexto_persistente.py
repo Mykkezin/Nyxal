@@ -668,6 +668,161 @@ class TesteContextoInvestigacaoPersistido(unittest.TestCase):
         self.assertNotIn("CONTEXTO DE INVESTIGAÇÕES ANTERIORES", texto_usuario)
         self.assertEqual(caminho_corrompido.read_text(encoding="utf-8"), conteudo_original)
 
+    def test_core_expone_trilha_de_ferramentas_sem_argumentos_ou_resultados_privados(self) -> None:
+        cliente = FakeChatClient()
+        dialogo = DialogoQwenNixal(modelo="fixture-model", cliente=cliente)
+        payload_privado = "api_key=segredo-telemetria /home/operador/.ssh/authorized_keys"
+
+        def responder_com_ferramentas(*args, **kwargs):
+            self.assertTrue(args)
+            self.assertIsInstance(args[0], str)
+            self.assertIn("historico", kwargs)
+            self.assertIn("sessao", kwargs)
+            self.assertIn("estado_runtime_nyxal", kwargs)
+            return {
+                "sucesso": True,
+                "estado": "resposta_gerada",
+                "resposta": "Consultei as ferramentas disponíveis.",
+                "ferramentas_executadas": [
+                    {
+                        "name": "pesquisar_web",
+                        "ok": True,
+                        "tool_call_id": "call-privado",
+                        "argumentos": {"consulta": payload_privado},
+                        "resultado": payload_privado,
+                    },
+                    {
+                        "name": "consultar_metar_taf",
+                        "ok": False,
+                        "argumentos": {"icao": "SBSP"},
+                        "resultado": payload_privado,
+                    },
+                    {
+                        "name": "nome ferramenta inválido",
+                        "ok": False,
+                        "resultado": payload_privado,
+                    },
+                    {
+                        "name": "ferramenta_quarta",
+                        "ok": True,
+                        "resultado": payload_privado,
+                    },
+                ],
+            }
+
+        dialogo.responder = responder_com_ferramentas
+        nucleo = self.criar_nucleo(
+            dialogo=dialogo,
+            memoria_investigacao=self.memoria,
+            contexto_historico_relevante=self.contexto,
+            memoria_conhecimento=self.memoria_conhecimento,
+        )
+        resposta = nucleo.processar(
+            nucleo.interface.criar_entrada(
+                "Onde paramos na investigação do runner privado do GitHub Actions?",
+                sessao="sessao-telemetria-ferramentas",
+            )
+        )
+
+        telemetria = resposta["valor"]["execucao_ferramentas"]
+        self.assertEqual(telemetria["origem"], "dialogo_qwen")
+        self.assertEqual(telemetria["estado"], "parcial_ou_falha")
+        self.assertEqual(telemetria["quantidade"], 3)
+        self.assertTrue(telemetria["argumentos_e_resultados_omitidos"])
+        self.assertTrue(telemetria["truncado"])
+        self.assertEqual(
+            telemetria["itens"],
+            [
+                {"nome": "pesquisar_web", "execucao_ok": True, "estado": "concluida"},
+                {"nome": "consultar_metar_taf", "execucao_ok": False, "estado": "falha_ou_recusa"},
+                {"nome": "ferramenta_nao_identificada", "execucao_ok": False, "estado": "falha_ou_recusa"},
+            ],
+        )
+        publicado = str(telemetria)
+        self.assertNotIn(payload_privado, publicado)
+        self.assertNotIn("call-privado", publicado)
+        self.assertNotIn("SBSP", publicado)
+        self.assertNotIn("ferramenta_quarta", publicado)
+
+    def test_resumidor_de_ferramentas_distingue_ausencia_de_telemetria(self) -> None:
+        nenhuma = NucleoConversacionalNixal._resumir_execucao_ferramentas({
+            "sucesso": True,
+            "ferramentas_executadas": [],
+        })
+        indisponivel = NucleoConversacionalNixal._resumir_execucao_ferramentas({
+            "sucesso": False,
+            "estado": "qwen_nao_respondeu",
+        })
+        invalida = NucleoConversacionalNixal._resumir_execucao_ferramentas({
+            "sucesso": True,
+            "ferramentas_executadas": "payload-invalido",
+        })
+        self.assertEqual(nenhuma["estado"], "nenhuma")
+        self.assertEqual(indisponivel["estado"], "telemetria_indisponivel")
+        self.assertEqual(invalida["estado"], "telemetria_invalida")
+        self.assertTrue(indisponivel["argumentos_e_resultados_omitidos"])
+
+    def test_resumidor_de_capacidade_direta_omite_argumentos_e_resultados(self) -> None:
+        payload_privado = "token=segredo-direto /home/operador/.ssh/id_rsa"
+        telemetria = NucleoConversacionalNixal._resumir_capacidade_direta({
+            "atendida": True,
+            "capacidade_escolhida": "consultar_metar_taf",
+            "argumentos": {"icao": "SBSP", "token": payload_privado},
+            "resultado": payload_privado,
+        })
+        self.assertEqual(telemetria["origem"], "agente_capacidade")
+        self.assertEqual(telemetria["estado"], "concluida")
+        self.assertEqual(telemetria["itens"], [{
+            "nome": "consultar_metar_taf",
+            "execucao_ok": True,
+            "estado": "concluida",
+        }])
+        self.assertNotIn(payload_privado, str(telemetria))
+        self.assertNotIn("SBSP", str(telemetria))
+
+    def test_core_registra_capacidade_direta_falha_sem_confundir_com_ferramentas_qwen(self) -> None:
+        dialogo = DialogoQwenNixal(modelo="fixture-model", cliente=FakeChatClient())
+        dialogo.responder = lambda texto, **kwargs: {
+            "sucesso": True,
+            "estado": "resposta_gerada",
+            "resposta": "Não consegui concluir a capacidade direta; segue a conversa.",
+            "ferramentas_executadas": [],
+        }
+        nucleo = self.criar_nucleo(
+            dialogo=dialogo,
+            memoria_investigacao=self.memoria,
+            contexto_historico_relevante=self.contexto,
+            memoria_conhecimento=self.memoria_conhecimento,
+        )
+        nucleo._atender = lambda _texto: {
+            "atendida": False,
+            "necessidade": "Consultar METAR SBSP",
+            "capacidade_escolhida": "consultar_metar_taf",
+            "argumentos": {"icao": "SBSP"},
+            "resultado": {"sucesso": False, "erro": "payload privado"},
+        }
+
+        resposta = nucleo.processar(
+            nucleo.interface.criar_entrada(
+                "Consulte o METAR de SBSP.",
+                sessao="sessao-capacidade-direta-falha",
+            )
+        )
+        capacidade = resposta["valor"]["execucao_capacidade_direta"]
+        ferramentas = resposta["valor"]["execucao_ferramentas"]
+
+        self.assertEqual(capacidade["origem"], "agente_capacidade")
+        self.assertEqual(capacidade["estado"], "falha_ou_recusa")
+        self.assertEqual(capacidade["itens"], [{
+            "nome": "consultar_metar_taf",
+            "execucao_ok": False,
+            "estado": "falha_ou_recusa",
+        }])
+        self.assertEqual(ferramentas["origem"], "dialogo_qwen")
+        self.assertEqual(ferramentas["estado"], "nenhuma")
+        self.assertNotIn("SBSP", str(capacidade))
+        self.assertNotIn("payload privado", str(capacidade))
+
     def test_sanitizacao_de_contexto_redige_bearer_e_token_generico(self) -> None:
         entrada = (
             "Standalone Bearer bearer_secret_123 "
