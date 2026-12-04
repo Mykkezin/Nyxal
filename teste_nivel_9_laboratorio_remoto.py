@@ -111,7 +111,7 @@ def main() -> int:
         '"--memory=1g"',
         '"--cpus=1"',
         '"--user", "65534:65534"',
-        '"--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=64m"',
+        '"--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=64m,uid=65534,gid=65534,mode=1777"',
     ):
         assert requisito in workflow, requisito
     assert 'dst=/work/resultado' not in workflow
