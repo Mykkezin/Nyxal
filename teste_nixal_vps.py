@@ -388,8 +388,8 @@ class VpsNyxOSTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as diretorio:
             mount = Path(diretorio) / "cgroup2"
             mount.mkdir()
-            mountinfo = f"29 23 0:42 / {mount} rw - cgroup2 cgroup rw\\n"
-            cgroup = "0::/tenant/job-inexistente\\n"
+            mountinfo = f"29 23 0:42 / {mount} rw - cgroup2 cgroup rw\n"
+            cgroup = "0::/tenant/job-inexistente\n"
 
             self._recursos_patch.stop()
             try:
@@ -405,9 +405,9 @@ class VpsNyxOSTest(unittest.TestCase):
             mount = Path(diretorio) / "cgroup2"
             leaf = mount / "tenant" / "job"
             leaf.mkdir(parents=True)
-            mountinfo = f"29 23 0:42 / {mount} rw - cgroup2 cgroup rw\\n"
-            cgroup = "0::/tenant/job\\n"
-            meminfo = "MemTotal: 1048576 kB\\nMemAvailable: 524288 kB\\n"
+            mountinfo = f"29 23 0:42 / {mount} rw - cgroup2 cgroup rw\n"
+            cgroup = "0::/tenant/job\n"
+            meminfo = "MemTotal: 1048576 kB\nMemAvailable: 524288 kB\n"
 
             self._recursos_patch.stop()
             try:
