@@ -218,7 +218,7 @@ class TesteCriacaoGuardadaVMDelta(unittest.TestCase):
                     stderr="",
                 )),
             patch.object(delta_vm, "find_ssh_key", return_value=self.root / "id_ed25519.pub"),
-            patch.object(delta_vm, "verify_image", return_value="a" * 64),
+            patch.object(delta_vm, "verify_image", return_value=image_hash),
             patch.object(delta_vm, "check_libvirt"),
             patch.object(delta_vm, "free_space", return_value=(100 * delta_vm.GIB, self.root)),
             patch("builtins.input", return_value="s") as prompt,
@@ -263,7 +263,7 @@ class TesteCriacaoGuardadaVMDelta(unittest.TestCase):
         with (
             patch.object(delta_vm.sys, "argv", [
                 "criar_vm_mvp0.py", "--storage", str(storage),
-                "--image", str(self.root / delta_vm.DEFAULT_IMAGE_NAME),
+                "--image", str(image),
             ]),
             patch.object(delta_vm.sys, "stdin", fake_stdin),
             patch.object(delta_vm.sys, "path", list(delta_vm.sys.path)),
