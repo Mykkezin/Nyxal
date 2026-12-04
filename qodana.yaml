@@ -14,3 +14,6 @@ bootstrap: |
   . ~/.bashrc
   conda create -y -n qodana-env python=3.12
   conda activate qodana-env
+  # Only the Qodana analysis environment needs the Python client for static import resolution.
+  # This does not install/start the Ollama server or change Nyxal runtime dependencies.
+  python -m pip install --disable-pip-version-check --no-input "ollama==0.6.5"

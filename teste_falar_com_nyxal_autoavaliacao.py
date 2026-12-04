@@ -90,7 +90,7 @@ class TesteAutoavaliacaoLocal(unittest.TestCase):
             "NO_PROXY": "",
             "no_proxy": "",
         }):
-            with patch.object(ferramenta, "HTTPConnection", return_value=connection) as chamada:
+            with patch("falar_com_nyxal_autoavaliacao.HTTPConnection", return_value=connection) as chamada:
                 resultado = ferramenta.chamar_nyxal(
                     "Qual é o principal problema?",
                     sessao="sessao-local",
@@ -119,7 +119,7 @@ class TesteAutoavaliacaoLocal(unittest.TestCase):
             )
             with patch.object(ferramenta, "NYXAL_ENV_FILE", config):
                 with patch.dict(os.environ, {}, clear=True):
-                    with patch.object(ferramenta, "HTTPConnection", return_value=connection):
+                    with patch("falar_com_nyxal_autoavaliacao.HTTPConnection", return_value=connection):
                         ferramenta.chamar_nyxal(
                             "teste", sessao="s", port=8010, timeout=5
                         )
@@ -140,7 +140,7 @@ class TesteAutoavaliacaoLocal(unittest.TestCase):
             config.write_text("NYXAL_API_TOKEN=token-antigo\n", encoding="utf-8")
             with patch.object(ferramenta, "NYXAL_ENV_FILE", config):
                 with patch.dict(os.environ, {"NYXAL_API_TOKEN": "token-do-ambiente"}):
-                    with patch.object(ferramenta, "HTTPConnection", return_value=connection):
+                    with patch("falar_com_nyxal_autoavaliacao.HTTPConnection", return_value=connection):
                         ferramenta.chamar_nyxal(
                             "teste", sessao="s", port=8010, timeout=5
                         )
@@ -150,7 +150,7 @@ class TesteAutoavaliacaoLocal(unittest.TestCase):
         )
 
     def test_rejeita_timeout_ou_sessao_invalida_antes_da_conexao(self):
-        with patch.object(ferramenta, "HTTPConnection") as connection:
+        with patch("falar_com_nyxal_autoavaliacao.HTTPConnection") as connection:
             with self.assertRaisesRegex(ValueError, "timeout_invalido"):
                 ferramenta.chamar_nyxal(
                     "teste", sessao="s", port=8010, timeout=0
@@ -165,7 +165,7 @@ class TesteAutoavaliacaoLocal(unittest.TestCase):
         fake = FakeResponse({"resposta": "ok", "sessao": "s"})
         connection = FakeConnection(fake)
         with patch.dict(os.environ, {"NYXAL_API_TOKEN": "segredo-de-teste"}):
-            with patch.object(ferramenta, "HTTPConnection", return_value=connection):
+            with patch("falar_com_nyxal_autoavaliacao.HTTPConnection", return_value=connection):
                 ferramenta.chamar_nyxal("teste", sessao="s", port=8010, timeout=5)
 
         headers = connection.request_info["headers"]
@@ -179,7 +179,7 @@ class TesteAutoavaliacaoLocal(unittest.TestCase):
             "estado": "erro_ao_processar_conversa",
             "resposta": "A Nyxal não conseguiu processar a mensagem.",
         })
-        with patch.object(ferramenta, "HTTPConnection", return_value=FakeConnection(fake)):
+        with patch("falar_com_nyxal_autoavaliacao.HTTPConnection", return_value=FakeConnection(fake)):
             with self.assertRaisesRegex(RuntimeError, "api_nyxal_reportou_falha"):
                 ferramenta.chamar_nyxal("autoavaliação", sessao="s", port=8010, timeout=5)
 
@@ -188,7 +188,7 @@ class TesteAutoavaliacaoLocal(unittest.TestCase):
         fake = FakeResponse({})
         fake.data = raw
         connection = FakeConnection(fake)
-        with patch.object(ferramenta, "HTTPConnection", return_value=connection):
+        with patch("falar_com_nyxal_autoavaliacao.HTTPConnection", return_value=connection):
             with self.assertRaisesRegex(RuntimeError, "excede_limite"):
                 ferramenta.chamar_nyxal("teste", sessao="s", port=8010, timeout=5)
         self.assertTrue(connection.closed)
@@ -197,7 +197,7 @@ class TesteAutoavaliacaoLocal(unittest.TestCase):
         fake = FakeResponse({}, status=302)
         fake.headers = {"Location": "https://example.invalid/collect"}
         connection = FakeConnection(fake)
-        with patch.object(ferramenta, "HTTPConnection", return_value=connection) as chamada:
+        with patch("falar_com_nyxal_autoavaliacao.HTTPConnection", return_value=connection) as chamada:
             with self.assertRaisesRegex(RuntimeError, "api_nyxal_http_302"):
                 ferramenta.chamar_nyxal("teste", sessao="s", port=8010, timeout=5)
 
