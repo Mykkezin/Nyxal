@@ -59,6 +59,8 @@ No Infinity → **VPS**, informe:
 
 Atenção de segurança: o endpoint de provisionamento exige Bearer mesmo em loopback. Configure NYXAL_API_TOKEN e envie o token por um cliente autenticado no backend ou por um proxy autenticado. A interface web local não recebe nem armazena o segredo; por isso, sem uma sessão/proxy autenticado, a ação de provisionar pela tela será recusada (401/403). Não injete o token em JavaScript, HTML, URL ou armazenamento do navegador.
 
+Na rota `POST /api/vps/action`, iniciar, desligar e reiniciar continuam disponíveis ao painel local por loopback. Destruir uma VM e alterar a política persistente de autostart (habilitar ou desabilitar) são ações protegidas: ficam bloqueadas por padrão e exigem a habilitação explícita de `NYXAL_VPS_ACACOES_IRREVERSIVEIS=true` **e** um Bearer válido. A variável de habilitação não substitui autenticação. A opção `autostart` enviada durante `POST /api/vps/provisionar` continua coberta pelo Bearer obrigatório dessa própria rota.
+
 A imagem precisa estar dentro do diretório de storage dedicado; imagens fora dele e caminhos por link simbólico são recusados. O provisionamento considera a memória disponível e as quotas de CPU do cgroup do processo (v1/v2), incluindo os ancestrais visíveis, além dos tetos de 32 GB/16 vCPUs. Quando os limites efetivos não podem ser determinados com segurança, a operação falha de forma conservadora. Tipos booleanos, floats e strings numéricas são recusados.
 
 O NyxOS cria um disco QCOW2 independente e registra a máquina no libvirt.
