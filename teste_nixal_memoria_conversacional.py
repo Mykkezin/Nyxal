@@ -93,6 +93,37 @@ class TesteMemoriaConversacionalNixal(unittest.TestCase):
         self.assertFalse(leitura["sucesso"])
         self.assertEqual(self.caminho.read_bytes(), original)
 
+    def test_papel_json_nao_hashable_falha_fechado_e_preserva_arquivo(self) -> None:
+        self.caminho.parent.mkdir(mode=0o700, parents=True)
+        for papel in ([], {}):
+            with self.subTest(papel=papel):
+                original = json.dumps(
+                    {
+                        "versao": MemoriaConversacionalNixal.VERSAO_ARQUIVO,
+                        "sessoes": {
+                            "sessao-corrompida": [
+                                {"papel": papel, "texto": "mensagem inválida"}
+                            ]
+                        },
+                    },
+                    ensure_ascii=False,
+                ).encode("utf-8")
+                self.caminho.write_bytes(original)
+
+                memoria = MemoriaConversacionalNixal(caminho=self.caminho)
+                estado = memoria.estado()
+                resultado = memoria.registrar(
+                    "sessao-nova",
+                    "user",
+                    "não sobrescrever memória corrompida",
+                )
+
+                self.assertFalse(estado["sucesso"])
+                self.assertEqual(estado["estado"], "memoria_degradada")
+                self.assertFalse(resultado["sucesso"])
+                self.assertEqual(resultado["estado"], "memoria_degradada")
+                self.assertEqual(self.caminho.read_bytes(), original)
+
     def test_fifo_nao_bloqueia_e_e_rejeitado_como_memoria_degradada(self) -> None:
         self.caminho.parent.mkdir(mode=0o700, parents=True)
         os.mkfifo(self.caminho)
