@@ -250,7 +250,7 @@ class VpsNyxOSTest(unittest.TestCase):
                                 )
                     tool.assert_not_called()
                     run.assert_not_called()
-            self.assertEqual(list(storage.iterdir()), [])
+            self.assertEqual(set(storage.iterdir()), {imagem})
 
     def test_provisionamento_rejeita_imagem_fora_do_storage(self) -> None:
         with tempfile.TemporaryDirectory() as diretorio:
