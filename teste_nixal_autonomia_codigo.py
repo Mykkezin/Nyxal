@@ -68,7 +68,10 @@ class TesteAutonomiaCodigo(unittest.TestCase):
         (self.repo / "teste_app.py").write_text(
             "from app import valor\nassert valor == 1\n", encoding="utf-8"
         )
-        self._git("add", "app.py", "teste_app.py")
+        (self.repo / "capacidades_nixal.json").write_text(
+            '{"capacidades": ["base"]}\n', encoding="utf-8"
+        )
+        self._git("add", "app.py", "teste_app.py", "capacidades_nixal.json")
         self._git("commit", "-m", "base de teste")
 
     def _git(self, *args: str) -> str:
@@ -120,6 +123,63 @@ class TesteAutonomiaCodigo(unittest.TestCase):
         self.assertFalse(resultado["sucesso"])
         self.assertEqual(resultado["estado"], "falha_segura")
         self.assertIn("alterações rastreadas", resultado["motivo"])
+
+    def test_estado_operacional_rastreado_e_ignorado_sem_modificar_checkout(self):
+        estado_capacidades = '{"capacidades": ["runtime-atual"]}\n'
+        (self.repo / "capacidades_nixal.json").write_text(
+            estado_capacidades, encoding="utf-8"
+        )
+        estado_nao_rastreado = '{"estado": "operacional"}\n'
+        (self.repo / "estado_nyxos_operacional.json").write_text(
+            estado_nao_rastreado, encoding="utf-8"
+        )
+        motor = AutonomiaCodigoNixal(
+            repositorio=self.repo, diretorio_estado=self.estado,
+            cliente=ClienteModeloFake(), executor_testes=self._executor_ok,
+        )
+
+        branch, sha = motor._preflight()
+
+        self.assertEqual(branch, "main")
+        self.assertEqual(sha, self._git("rev-parse", "HEAD"))
+        self.assertEqual(
+            motor._arquivos_operacionais_ignorados, {"capacidades_nixal.json"}
+        )
+        self.assertEqual(
+            (self.repo / "capacidades_nixal.json").read_text(encoding="utf-8"),
+            estado_capacidades,
+        )
+        self.assertEqual(
+            (self.repo / "estado_nyxos_operacional.json").read_text(encoding="utf-8"),
+            estado_nao_rastreado,
+        )
+        # A cópia usada por uma worktree em HEAD não recebe estado runtime sujo.
+        motor._criar_worktree(sha, "teste-operacional")
+        self.addCleanup(motor._limpar_rejeitado)
+        self.assertEqual(
+            (motor._worktree / "capacidades_nixal.json").read_text(encoding="utf-8"),
+            '{"capacidades": ["base"]}\n',
+        )
+        self.assertFalse((motor._worktree / "estado_nyxos_operacional.json").exists())
+
+    def test_modificacao_de_codigo_continua_bloqueada_com_estado_operacional_sujo(self):
+        (self.repo / "capacidades_nixal.json").write_text(
+            '{"capacidades": ["runtime"]}\n', encoding="utf-8"
+        )
+        (self.repo / "app.py").write_text("valor = 99\n", encoding="utf-8")
+        motor = AutonomiaCodigoNixal(
+            repositorio=self.repo, diretorio_estado=self.estado,
+            cliente=ClienteModeloFake(), executor_testes=self._executor_ok,
+        )
+        resultado = motor.executar("corrigir")
+        self.assertFalse(resultado["sucesso"])
+        self.assertEqual(resultado["estado"], "falha_segura")
+        self.assertIn("alterações rastreadas fora da allowlist", resultado["motivo"])
+        self.assertEqual(self._git("branch", "--list", "nyxal/autonomia-codigo/*"), "")
+
+    def test_estado_operacional_nyxos_nao_pode_ser_alterado_pelo_modelo(self):
+        with self.assertRaisesRegex(ValueError, "arquivo_sensivel_ou_operacional_bloqueado"):
+            AutonomiaCodigoNixal._validar_caminho_relativo("estado_nyxos_operacional.json")
 
     def test_falha_de_testes_descarta_branch_e_worktree(self):
         def executor_falha(worktree, testes):

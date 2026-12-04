@@ -64,6 +64,7 @@ ARQUIVOS_OPERACIONAIS = {
     "estado_nixal.json", "estado_corpo_nixal.json", "estado_nyxal_runtime.json",
     "fila_tarefas_nixal.json", "capacidades_nixal.json", "conhecimento_base.json",
     "memoria_cristal.json", "cristalizacao.json", "vida_nyxal.json",
+    "estado_nyxos_operacional.json",
 }
 
 
@@ -232,6 +233,7 @@ class AutonomiaCodigoNixal:
         self._total_bytes_escritos = 0
         self._chamadas_ferramenta = 0
         self._prazo_ciclo: float | None = None
+        self._arquivos_operacionais_ignorados: set[str] = set()
 
     # ------------------------------- Git / paths -------------------------------
     def _git(
@@ -266,12 +268,41 @@ class AutonomiaCodigoNixal:
         branch = self._git("branch", "--show-current")
         if not branch:
             raise ErroAutonomiaCodigo("HEAD destacado; crie/selecione uma branch de trabalho antes.")
-        sujo = self._git("status", "--porcelain", "--untracked-files=no")
-        if sujo:
-            raise ErroAutonomiaCodigo(
-                "Checkout tem alterações rastreadas; ciclo bloqueado para não usar base ambígua. "
-                "Faça backup/commit ou descarte conscientemente antes de tentar novamente."
-            )
+        # Estado operacional pode mudar durante a execução normal da Nyxal.
+        # Essas alterações não são copiadas para a worktree: o candidato sempre
+        # parte de HEAD, enquanto o checkout vivo permanece intocado.
+        # Qualquer mudança fora da allowlist continua bloqueando o ciclo.
+        sujo = self._git(
+            "status", "--porcelain=v1", "-z", "--untracked-files=no",
+            preservar_saida=True,
+        )
+        operacionais_ignorados: set[str] = set()
+        registros = sujo.split("\0")
+        indice = 0
+        while indice < len(registros):
+            registro = registros[indice]
+            indice += 1
+            if not registro:
+                continue
+            if len(registro) < 4 or registro[2] != " ":
+                raise ErroAutonomiaCodigo(
+                    "Git retornou um status inesperado; ciclo bloqueado por segurança."
+                )
+            codigo, caminho = registro[:2], registro[3:]
+            # Somente modificações de conteúdo em arquivos operacionais
+            # explicitamente conhecidos podem permanecer fora da base candidata.
+            if (
+                caminho not in ARQUIVOS_OPERACIONAIS
+                or not any(caractere == "M" for caractere in codigo)
+                or any(caractere not in {" ", "M"} for caractere in codigo)
+            ):
+                raise ErroAutonomiaCodigo(
+                    "Checkout tem alterações rastreadas fora da allowlist operacional; "
+                    f"ciclo bloqueado (arquivo: {caminho[:120]}). "
+                    "Preserve o estado e faça commit ou isole a alteração de código."
+                )
+            operacionais_ignorados.add(caminho)
+        self._arquivos_operacionais_ignorados = operacionais_ignorados
         sha = self._git("rev-parse", "HEAD")
         return branch, sha
 
@@ -869,7 +900,13 @@ class AutonomiaCodigoNixal:
         caminho_relatorio: Path | None = None
         try:
             base_branch, base_sha = self._preflight()
-            relatorio.update({"branch_base": base_branch, "sha_base": base_sha})
+            relatorio.update({
+                "branch_base": base_branch,
+                "sha_base": base_sha,
+                "arquivos_operacionais_fora_da_base": sorted(
+                    self._arquivos_operacionais_ignorados
+                ),
+            })
             self.diretorio_estado.mkdir(parents=True, exist_ok=True, mode=0o700)
             if self.diretorio_estado.is_symlink():
                 raise ErroAutonomiaCodigo("Diretório de estado não pode ser symlink.")

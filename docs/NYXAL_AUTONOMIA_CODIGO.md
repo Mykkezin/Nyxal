@@ -4,7 +4,7 @@
 
 A ferramenta `iniciar_autonomia_codigo` liga o diálogo local ao ciclo de desenvolvimento em `nixal_autonomia_codigo.py`. Dado um objetivo explícito, a Nyxal:
 
-1. verifica que o checkout Git configurado é a raiz do repositório, está em uma branch nomeada e não tem alterações rastreadas pendentes;
+1. verifica que o checkout Git configurado é a raiz do repositório, está em uma branch nomeada e não tem alterações de código rastreadas pendentes; alterações de estado operacional explicitamente permitidas permanecem fora da cópia candidata;
 2. fixa o SHA-base e cria uma branch e uma `git worktree` descartáveis fora da árvore ativa;
 3. permite ao modelo local inventariar, pesquisar, ler e escrever arquivos textuais permitidos apenas nessa worktree;
 4. limita o escopo a 12 arquivos e 512 KiB por ciclo, sem ferramenta de shell, instalação, rede ou acesso a credenciais/estado operacional;
@@ -19,11 +19,11 @@ Os testes são restaurados temporariamente a partir do SHA-base antes de serem e
 
 O ciclo **não** faz push, abre PR, integra, altera `main`, promove mudanças, executa deploy, instala dependências, treina pesos, toca em unidades systemd nem altera dados de runtime. O commit candidato é um artefato revisável, não uma autorização de integração. Revisão humana, CI/Qodana/CodeRabbit e os gates N9/LLC continuam necessários antes de qualquer promoção.
 
-Se não houver `bubblewrap`, testes confiáveis na base, Ollama local ou branch limpa, o ciclo falha fechado. Ele não afirma que uma alteração funciona só porque foi escrita.
+Se não houver `bubblewrap`, testes confiáveis na base, Ollama local ou uma base Git segura, o ciclo falha fechado. Modificações rastreadas fora da allowlist operacional continuam bloqueando a execução. Arquivos operacionais permitidos não são copiados para a worktree: o candidato sempre parte do `HEAD` e o estado vivo permanece intacto. Ele não afirma que uma alteração funciona só porque foi escrita.
 
 ## Requisitos locais
 
-- Repositório Git completo em `~/Nyxal`, em branch de trabalho nomeada e com checkout rastreado limpo.
+- Repositório Git completo em `~/Nyxal`, em branch de trabalho nomeada. Alterações de código/configuração rastreadas bloqueiam o ciclo; somente modificações de conteúdo nos arquivos operacionais listados no código são excluídas da base candidata. Arquivos não rastreados ficam fora da worktree e não são incorporados.
 - Python 3.12+ do ambiente virtual já usado pela Nyxal.
 - Ollama acessível somente em `http://127.0.0.1:11434`.
 - Um modelo listado no Ollama com suporte a tool-calling. Ordem de procura: `qwen2.5-coder:3b`, `qwen2.5-coder:7b`, `qwen2.5:3b`, `qwen2.5:7b`, `qwen3:4b`.
@@ -59,7 +59,7 @@ O resultado informa branch candidata, worktree, commit, testes executados e cami
 
 ## Diagnóstico de falha
 
-- `checkout tem alterações rastreadas`: faça commit/backup ou descarte conscientemente as alterações locais; não esconda alterações com `git reset` automático.
+- `checkout tem alterações rastreadas fora da allowlist operacional`: preserve o estado, faça backup e revise/commite ou isole conscientemente a alteração de código. Modificações somente em `capacidades_nixal.json` (e outros nomes explicitamente allowlisted) são mantidas no checkout ativo e excluídas da worktree candidata. Não use `git reset` automático.
 - `modelo ... não instalado` ou nenhum modelo compatível: confira `ollama list` e ajuste `NYXAL_AUTONOMY_MODEL` ou instale `qwen2.5-coder:3b`.
 - `sandbox_indisponivel`: instale `bubblewrap` e verifique se o kernel permite user namespaces para o usuário do serviço.
 - `sem_testes_confiaveis`: adicione testes versionados na branch-base e associe-os ao módulo alterado. Não desabilite esse gate para forçar um falso sucesso.
