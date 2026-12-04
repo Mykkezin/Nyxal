@@ -91,9 +91,13 @@ class RegistroAuditoriaDefesaNixOS:
         max_registros: int = MAX_REGISTROS_PADRAO,
     ) -> None:
         self.caminho = Path(caminho).expanduser().absolute()
-        if not isinstance(max_bytes, int) or not 4096 <= max_bytes <= MAX_BYTES_PADRAO:
+        if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or not 4096 <= max_bytes <= MAX_BYTES_PADRAO:
             raise ValueError("max_bytes_invalido")
-        if not isinstance(max_registros, int) or not 1 <= max_registros <= MAX_REGISTROS_PADRAO:
+        if (
+            isinstance(max_registros, bool)
+            or not isinstance(max_registros, int)
+            or not 1 <= max_registros <= MAX_REGISTROS_PADRAO
+        ):
             raise ValueError("max_registros_invalido")
         self.max_bytes = max_bytes
         self.max_registros = max_registros
@@ -237,9 +241,19 @@ class RegistroAuditoriaDefesaNixOS:
         fonte = evento.get("fonte_sinal")
         estado = evento.get("estado")
         severidade = evento.get("severidade")
-        if tipo not in _TIPOS_EVENTO or fonte not in _FONTES_EVENTO:
+        if (
+            not isinstance(tipo, str)
+            or tipo not in _TIPOS_EVENTO
+            or not isinstance(fonte, str)
+            or fonte not in _FONTES_EVENTO
+        ):
             raise ValueError("origem_evento_nao_autorizada")
-        if estado != "avaliado" or severidade not in _SEVERIDADES:
+        if (
+            not isinstance(estado, str)
+            or estado != "avaliado"
+            or not isinstance(severidade, str)
+            or severidade not in _SEVERIDADES
+        ):
             raise ValueError("decisao_evento_invalida")
 
         ip_bruto = evento.get("origem_ip")
@@ -258,7 +272,7 @@ class RegistroAuditoriaDefesaNixOS:
             if not isinstance(recomendacao, dict):
                 continue
             tipo_rec = recomendacao.get("tipo")
-            if tipo_rec not in _TIPOS_RECOMENDACAO:
+            if not isinstance(tipo_rec, str) or tipo_rec not in _TIPOS_RECOMENDACAO:
                 continue
             recomendacoes.append({
                 "tipo": tipo_rec,
@@ -277,7 +291,12 @@ class RegistroAuditoriaDefesaNixOS:
                 continue
             estado_plano = plano.get("estado")
             tipo_plano = plano.get("tipo")
-            if estado_plano not in _ESTADOS_PLANO or tipo_plano not in _TIPOS_RECOMENDACAO:
+            if (
+                not isinstance(estado_plano, str)
+                or estado_plano not in _ESTADOS_PLANO
+                or not isinstance(tipo_plano, str)
+                or tipo_plano not in _TIPOS_RECOMENDACAO
+            ):
                 continue
             plano_id = plano.get("plano_id")
             expira = plano.get("expira_em")
