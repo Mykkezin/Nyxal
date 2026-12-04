@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 import http.client
+import socket
 import sys
 import threading
 import types
@@ -293,23 +294,30 @@ class TestSegurancaAPIHTTP(unittest.TestCase):
 
     def test_entrada_visual_rejeita_corpo_http_incompleto(self) -> None:
         api.PROXY_MODE = False
-        connection = http.client.HTTPConnection(self.host, self.port, timeout=3)
-        try:
-            connection.putrequest("POST", "/api/agent/image")
-            connection.putheader("Host", f"{self.host}:{self.port}")
-            connection.putheader("Content-Type", "application/json")
-            connection.putheader("Content-Length", "80")
-            connection.putheader("Connection", "close")
-            connection.endheaders()
-            connection.send(b'{"prompt":"imagem truncada"}')
-            connection.close()
-            # A conexão do cliente encerra o corpo antes do Content-Length anunciado.
-            connection = http.client.HTTPConnection(self.host, self.port, timeout=3)
-            # Usa o helper request_full apenas para uma conexão separada? O primeiro
-            # request já foi enviado; a leitura é coletada no socket fechado acima.
-            self.assertIsNotNone(self.server)
-        finally:
-            connection.close()
+        request = (
+            f"POST /api/agent/image HTTP/1.1\\r\\n"
+            f"Host: {self.host}:{self.port}\\r\\n"
+            "Content-Type: application/json\\r\\n"
+            "Content-Length: 80\\r\\n"
+            "Connection: close\\r\\n\\r\\n"
+        ).encode("ascii") + b'{"prompt":"imagem truncada"}'
+
+        with patch.object(api.CAPACIDADE_VISUAL_NYXOS, "gerar_ou_editar") as gerar:
+            with socket.create_connection((self.host, self.port), timeout=3) as connection:
+                connection.sendall(request)
+                connection.shutdown(socket.SHUT_WR)
+                partes = []
+                while True:
+                    bloco = connection.recv(4096)
+                    if not bloco:
+                        break
+                    partes.append(bloco)
+            resposta = b"".join(partes).decode("utf-8", errors="replace")
+
+        self.assertIn("400", resposta.split("\\r\\n", 1)[0])
+        self.assertIn("entrada_visual_invalida", resposta)
+        self.assertIn("Corpo HTTP incompleto", resposta)
+        gerar.assert_not_called()
 
     def test_processar_proxima_ordem_retorna_estado_seguro(self) -> None:
         api.PROXY_MODE = False
