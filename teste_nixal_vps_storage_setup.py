@@ -37,7 +37,7 @@ class TesteStorageVpsLibvirt(unittest.TestCase):
         confirm = source.index('read -r -p "Prosseguir? Digite')
         create = source.index('sudo mkdir -m 0700 -- "${STORAGE_TARGET}"')
         chown = source.index('sudo chown "$(id -un):${QEMU_GROUP}"')
-        mode = source.index('sudo chmod 2770 -- "${STORAGE_TARGET}"')
+        mode = source.index('sudo chmod 3770 -- "${STORAGE_TARGET}"')
         acl = source.index("sudo setfacl -m")
         self.assertLess(confirm, create)
         self.assertLess(create, chown)
@@ -78,6 +78,15 @@ class TesteStorageVpsLibvirt(unittest.TestCase):
         count = len([line for line in matrix.splitlines() if line.strip()])
         self.assertEqual(count, 107)
         self.assertIn("minimo=107", workflow)
+
+    def test_downloader_usa_staging_privado_e_publicacao_atomica(self) -> None:
+        source = (ROOT / "deploy" / "vps" / "preparar_base_ubuntu.sh").read_text(encoding="utf-8")
+        self.assertIn('mktemp -d "${STORAGE}/.nyxos-vps-download.XXXXXX"', source)
+        self.assertIn('chmod 0700 "${STAGING_DIR}"', source)
+        self.assertIn('mv -fT -- "${IMAGE_TMP}" "${TARGET}"', source)
+        self.assertIn("setfacl -m 'u:libvirt-qemu:r--'", source)
+        self.assertNotIn('IMAGE_TMP="${TARGET}.part"', source)
+        self.assertNotIn('SUMS_TMP="${STORAGE}/.SHA256SUMS.$"', source)
 
     def test_instalador_informa_o_helper_sem_criar_storage_na_home(self) -> None:
         source = INSTALLER.read_text(encoding="utf-8")
