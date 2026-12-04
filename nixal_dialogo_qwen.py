@@ -840,6 +840,10 @@ class DialogoQwenNixal:
                 "resposta": None,
                 "erro": "O campo provedor precisa ser texto.",
             }
+        # Compatibilidade com clientes antigos: seleções externas ou legadas
+        # não habilitam rede; o chat textual permanece no Qwen local.
+        if provedor not in {None, "auto", "nyxal"}:
+            provedor = "nyxal"
         if not isinstance(perfil_resposta, str) or perfil_resposta not in {"padrao", "cena"}:
             return {
                 "sucesso": False,
@@ -968,47 +972,8 @@ class DialogoQwenNixal:
             }
         )
 
-        # Provedores externos exigem seleção explícita; a memória canônica
-        # continua sendo registrada pelo núcleo conversacional.
-        if provedor in {"openai", "grok"} and self.agent_hub is not None:
-            try:
-                resposta_hub = self.agent_hub.responder(
-                    texto.strip(), sessao=sessao, provedor=provedor,
-                    contexto_sistema=contexto_sistema,
-                    historico_externo=[
-                        {"role": item["role"], "content": item["content"]}
-                        for item in mensagens[1:-1]
-                        if item.get("role") in {"user", "assistant"}
-                    ],
-                    prompt_sistema_extra=(
-                        self.PROMPT_ESTILO_PROVEDOR
-                        + (
-                            chr(10) * 2 + self.PROMPT_MODO_CENA
-                            if perfil_resposta == "cena" else ""
-                        )
-                    ),
-                )
-            except Exception as erro:
-                return {
-                    "sucesso": False, "estado": "provedor_indisponivel",
-                    "origem": self.FONTE, "resposta": None,
-                    "erro": f"Falha no provedor selecionado: {type(erro).__name__}.",
-                }
-            if not isinstance(resposta_hub, dict) or resposta_hub.get("sucesso") is not True:
-                return {
-                    "sucesso": False, "estado": "provedor_indisponivel",
-                    "origem": self.FONTE, "resposta": None,
-                    "erro": "O provedor selecionado não produziu uma resposta.",
-                }
-            return {
-                "sucesso": True, "estado": "resposta_gerada", "origem": self.FONTE,
-                "resposta": resposta_hub["resposta"],
-                "modelo": resposta_hub.get("modelo") or provedor,
-                "provedor": provedor, "mensagens_consideradas": len(mensagens) - 1,
-                "permanente": False, "versao_dialogo": self.VERSAO,
-                "ferramentas_executadas": [], "quantidade_ferramentas": 0,
-            }
-
+        # O chat textual permanece local. Adaptadores de provedor remoto não
+        # são invocados por esta camada de diálogo.
         # A coordenação multi-papel só roda quando o usuário a pede explicitamente.
         # As passagens são locais, sem ferramentas, curtas e falham abertas.
         contexto_especialistas, estado_especialistas = self._coordenar_especialistas(

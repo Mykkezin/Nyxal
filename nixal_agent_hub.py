@@ -19,10 +19,10 @@ from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from nixal_intent_router import TelemetriaRoteador, classificar_intencao, ordem_provedores
-from nixal_responses_api import provider_configured as provider_responses_configured, ask as ask_responses_api
+from nixal_responses_api import ask as ask_responses_api
 
 
-KNOWN_PROVIDERS = {"auto", "nyxal", "openai", "grok"}
+KNOWN_PROVIDERS = {"auto", "nyxal"}
 
 _SHARED_AGENT_HUB: Any = None
 _SHARED_AGENT_HUB_LOCK = threading.Lock()
@@ -225,11 +225,8 @@ class NyxalAgentHub:
         return identity[:16000] + "\n\nRestrições operacionais adicionais:\n" + self.PROMPT_BASE
 
     def provider_configured(self, provider: str) -> bool:
-        if provider == "nyxal":
-            return True
-        if provider in {"openai", "grok"}:
-            return provider_responses_configured(provider)
-        return False
+        """The conversational Hub only exposes Nyxal's local responder."""
+        return provider == "nyxal"
 
     def resolve_provider(self, requested: str | None = None) -> str:
         if requested is None:

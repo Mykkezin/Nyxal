@@ -173,6 +173,12 @@ class TestNyxalAgentHub(unittest.TestCase):
             self.assertFalse(hub.provider_configured("openai"))
             self.assertFalse(hub.provider_configured("grok"))
             self.assertEqual(hub.resolve_provider(), "nyxal")
+            with patch.object(hub, "_responder_provedor") as remote:
+                for provider in ("openai", "grok"):
+                    with self.subTest(provider=provider):
+                        with self.assertRaises(ValueError):
+                            hub.responder("Mensagem privada", provedor=provider)
+                remote.assert_not_called()
 
     def test_openai_responses_api_disables_storage_and_redirects(self):
         with patch.dict(os.environ, {
