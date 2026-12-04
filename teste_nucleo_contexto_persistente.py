@@ -134,7 +134,8 @@ class TesteContextoInvestigacaoPersistido(unittest.TestCase):
         self.assertIs(estado["sucesso"], False)
         self.assertFalse(memoria_anterior["persistido"])
         estado_runtime = cliente.calls[0]["messages"][0]["content"]
-        self.assertIn('"persistido":false', estado_runtime)
+        self.assertIn('"estado":"memoria_degradada"', estado_runtime)
+        self.assertIn('"sucesso":false', estado_runtime)
         self.assertEqual(caminho_corrompido.read_text(encoding="utf-8"), conteudo_original)
 
     def test_ciclo_helper_retorna_copia_e_rejeita_registro_invalido(self) -> None:
