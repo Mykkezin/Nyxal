@@ -94,6 +94,28 @@ def main() -> int:
 
     assert laboratorio.extrair_resultado_do_artefato(b"nao-e-zip") is None
 
+    # Contrato estático da fronteira de execução: candidato sem rede,
+    # filesystem raiz somente leitura, sem capabilities e sem escrita no
+    # diretório de resultados controlado pelo runner.
+    from pathlib import Path
+
+    workflow = Path(".github/workflows/nyxal-remote-lab.yml").read_text(
+        encoding="utf-8"
+    )
+    for requisito in (
+        '"--network", "none"',
+        '"--read-only"',
+        '"--cap-drop=ALL"',
+        '"--security-opt=no-new-privileges"',
+        '"--pids-limit=64"',
+        '"--memory=1g"',
+        '"--cpus=1"',
+        '"--user", "65534:65534"',
+        '"--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=64m"',
+    ):
+        assert requisito in workflow, requisito
+    assert 'dst=/work/resultado' not in workflow
+
     invalido = (
         laboratorio.extrair_resultado_dos_logs(
             "NYXAL_RESULT_JSON={invalido}"
