@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -13,6 +14,17 @@ VPS_MODULE = ROOT / "nixal_vps.py"
 
 
 class TesteStorageVpsLibvirt(unittest.TestCase):
+    def test_scripts_shell_de_storage_passam_bash_n(self) -> None:
+        for script in (STORAGE_HELPER, BASE_HELPER, INSTALLER):
+            with self.subTest(script=script.name):
+                result = subprocess.run(
+                    ["bash", "-n", str(script)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0, msg=result.stderr)
+
     def test_helper_exige_conta_qemu_e_verifica_travessia_do_pai(self) -> None:
         source = STORAGE_HELPER.read_text(encoding="utf-8")
         self.assertIn("getent passwd libvirt-qemu", source)
