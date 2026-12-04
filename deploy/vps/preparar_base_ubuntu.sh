@@ -28,7 +28,15 @@ if ! command -v sha256sum >/dev/null 2>&1; then
     exit 1
 fi
 
-mkdir -p "${STORAGE}"
+if [[ ! -d "${STORAGE}" || -L "${STORAGE}" ]]; then
+    echo "ERRO: storage VPS ainda não foi preparado ou é um link simbólico: ${STORAGE}" >&2
+    echo "Execute primeiro: bash deploy/vps/preparar_storage_vps.sh" >&2
+    exit 1
+fi
+if ! sudo -u libvirt-qemu test -x "${STORAGE}"; then
+    echo "ERRO: libvirt-qemu não consegue atravessar ${STORAGE}; execute novamente o helper de storage após corrigir as ACLs." >&2
+    exit 1
+fi
 trap 'rm -f "${SUMS_TMP}" "${IMAGE_TMP}"' EXIT
 
 download() {
