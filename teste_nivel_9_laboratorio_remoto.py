@@ -115,6 +115,9 @@ def main() -> int:
     ):
         assert requisito in workflow, requisito
     assert 'dst=/work/resultado' not in workflow
+    assert "resource.RLIMIT_FSIZE" in workflow
+    assert "limitar_saida_do_cliente_docker" in workflow
+    assert "16 * 1024 * 1024" in workflow
 
     invalido = (
         laboratorio.extrair_resultado_dos_logs(
