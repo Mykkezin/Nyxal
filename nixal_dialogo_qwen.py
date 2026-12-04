@@ -535,10 +535,73 @@ class DialogoQwenNixal:
             "resultado": texto_resultado[:self.MAX_TOOL_RESULT_CHARS],
         }
 
+    def _despachar_autonomia_codigo_explicita(
+        self, gerenciador: Any | None, texto_usuario: str,
+    ) -> tuple[Any, list[dict[str, Any]]]:
+        """Despacha autocodificação por intenção explícita do turno atual.
+
+        Não interpreta JSON/tool-call escrito pelo modelo em texto livre. A chamada
+        sintética é criada somente a partir do pedido atual do usuário, validado
+        pelo detector de autorização e pela allowlist/política de capacidade.
+        """
+        nome = "iniciar_autonomia_codigo"
+        call_id = "nyxal-autonomia-explicita"
+
+        def bloqueio(motivo: str) -> tuple[Any, list[dict[str, Any]]]:
+            item = {
+                "tool_call_id": call_id,
+                "name": nome,
+                "ok": False,
+                "resultado": json.dumps({"sucesso": False, "estado": "execucao_bloqueada", "motivo": motivo}, ensure_ascii=False),
+            }
+            return {"message": {"content": "Não executei o ciclo de autocodificação. " + motivo}}, [item]
+
+        if not self._pedido_explicitamente_autorizou(nome, texto_usuario):
+            return bloqueio("A mensagem atual não contém um comando explícito autorizado.")
+        if gerenciador is None:
+            return bloqueio("O gerenciador de ferramentas está indisponível ou o function calling está desativado.")
+
+        try:
+            ferramentas = {
+                item["function"]["name"]
+                for item in self._especificacoes_ferramentas(gerenciador)
+            }
+        except (KeyError, TypeError, AttributeError):
+            ferramentas = set()
+        if nome not in ferramentas or nome not in getattr(gerenciador, "capacidades", {}):
+            return bloqueio("A ferramenta não está registrada ou o opt-in NYXAL_ENABLE_AUTONOMOUS_CODING não está ativo neste processo.")
+
+        chamada = {
+            "id": call_id,
+            "function": {
+                "name": nome,
+                "arguments": {"objetivo": texto_usuario.strip()[:2000]},
+            },
+        }
+        resultado = self._executar_chamada_ferramenta(
+            gerenciador, chamada, texto_usuario,
+        )
+        estado = "foi executada" if resultado.get("ok") else "foi chamada, mas não concluiu"
+        conteudo = (
+            f"A ferramenta {nome} {estado}. Resultado técnico observado:\n"
+            + str(resultado.get("resultado", "{}"))
+        )
+        return {"message": {"content": conteudo}}, [resultado]
+
     def _chat_com_ferramentas(
         self, mensagens: list[dict[str, Any]], texto_usuario: str,
     ) -> tuple[Any, list[dict[str, Any]]]:
+        # Esta ferramenta tem um comando explícito próprio. Não depende da capacidade
+        # do modelo de emitir tool_calls nativos: alguns modelos devolvem JSON em
+        # message.content, que é texto e jamais deve ser executado como código.
+        pediu_autonomia = self._pedido_explicitamente_autorizou(
+            "iniciar_autonomia_codigo", texto_usuario,
+        )
         gerenciador = self._gerenciador_ferramentas()
+        if pediu_autonomia:
+            return self._despachar_autonomia_codigo_explicita(
+                gerenciador, texto_usuario,
+            )
         if gerenciador is None:
             return self.cliente.chat(model=self.modelo, messages=mensagens, options={"temperature": 0.4}), []
         ferramentas = self._especificacoes_ferramentas(gerenciador)
