@@ -7,7 +7,6 @@ ACL, arquivo operacional do host ou serviço real é criado/modificado.
 from __future__ import annotations
 
 import hashlib
-import importlib.util
 import io
 import os
 import subprocess
@@ -20,14 +19,11 @@ from pathlib import Path
 from subprocess import CompletedProcess
 from unittest.mock import Mock, patch
 
+from deploy.delta import criar_vm_mvp0 as delta
+
 
 ROOT = Path(__file__).resolve().parent
 SCRIPT = ROOT / "deploy" / "delta" / "criar_vm_mvp0.py"
-SPEC = importlib.util.spec_from_file_location("delta_criar_vm_mvp0_teste", SCRIPT)
-if SPEC is None or SPEC.loader is None:
-    raise RuntimeError("não foi possível carregar o utilitário DELTA para teste")
-delta = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(delta)
 
 
 class TerminalFalso(io.StringIO):
