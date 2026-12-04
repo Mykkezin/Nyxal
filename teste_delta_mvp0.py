@@ -105,6 +105,8 @@ class TesteDeltaMVP0(unittest.TestCase):
             stderr = io.StringIO()
             with redirect_stdout(stdout), redirect_stderr(stderr):
                 result = delta.main()
+            self.stdout = stdout.getvalue()
+            self.stderr = stderr.getvalue()
             return result, input_mock, self.vps_class
 
     def test_nome_invalido_aborta_antes_de_consultar_o_host(self) -> None:
@@ -138,6 +140,22 @@ class TesteDeltaMVP0(unittest.TestCase):
         input_mock.assert_not_called()
         vps_class.assert_not_called()
         self.vps_instance.provisionar.assert_not_called()
+        self.assertIn("Falha de pré-validação", self.stderr)
+        self.assertIn("a chamada ao provisionador não foi iniciada", self.stderr)
+
+    def test_falha_durante_provisionamento_orienta_diagnostico_antes_de_repetir(self) -> None:
+        self.vps_instance.provisionar.side_effect = RuntimeError(
+            "dominio_presente_ou_indeterminado_artefatos_preservados"
+        )
+        resultado, input_mock, vps_class = self.executar_main(answer="s")
+
+        self.assertEqual(resultado, 2)
+        input_mock.assert_called_once()
+        vps_class.assert_called_once_with()
+        self.vps_instance.provisionar.assert_called_once()
+        self.assertIn("domínio pode ter sido registrado parcialmente", self.stderr)
+        self.assertIn("diagnosticar_vm_mvp0.sh", self.stderr)
+        self.assertNotIn("pré-validação; a chamada ao provisionador não foi iniciada", self.stderr)
 
     def test_confirmacao_explicita_chama_apenas_provisionador_existente(self) -> None:
         staged_path: Path | None = None
