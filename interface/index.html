@@ -5002,6 +5002,13 @@ html.nyxal-voice-only #nyxalVoiceSurface .nyxal-voice-sidepanel {
         if (!result.data?.sucesso) throw new Error(result.data?.motivo || 'provisionamento falhou');
         await refreshVpsPanel();
       } catch (error) {
+        if (error.status === 401 || error.status === 403) {
+          alert(
+            'Provisionamento VPS bloqueado: esta interface local não recebe nem armazena o Bearer da API. ' +
+            'Use um cliente autenticado no backend ou um proxy autenticado; não coloque o token no JavaScript.'
+          );
+          return;
+        }
         alert('Provisionamento VPS: ' + error.message);
       }
     }
