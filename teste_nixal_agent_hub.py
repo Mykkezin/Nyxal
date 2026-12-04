@@ -133,22 +133,32 @@ class TestNyxalAgentHub(unittest.TestCase):
             self.assertEqual(status["voz"]["voz_configurada"], "pf_dora")
 
 
-    def test_external_core_history_is_rejected_without_mutating_hub_memory(self):
+    def test_external_core_history_is_not_duplicated_in_hub_memory(self):
         hub = NyxalAgentHub()
         external_history = [
             {"role": "user", "content": "pergunta anterior"},
             {"role": "assistant", "content": "resposta anterior"},
         ]
-        with self.assertRaisesRegex(
-            RuntimeError, "Provedores externos estão desabilitados"
-        ):
-            hub._responder_provedor(
-                "pergunta atual",
-                "openai",
-                "sessao-core",
-                None,
-                historico_externo=external_history,
-            )
+        with patch.object(hub, "_ask_gemini") as gemini:
+            with patch.object(hub, "_ask_hermes") as hermes:
+                with patch.object(hub, "_ask_letta") as letta:
+                    with patch("nixal_agent_hub.build_opener") as network_client:
+                        with self.assertRaises(RuntimeError) as raised:
+                            hub._responder_provedor(
+                                "pergunta atual",
+                                "openai",
+                                "sessao-core",
+                                None,
+                                historico_externo=external_history,
+                            )
+        self.assertEqual(
+            str(raised.exception),
+            "Provedores externos estão desabilitados no chat principal da Nyxal.",
+        )
+        gemini.assert_not_called()
+        hermes.assert_not_called()
+        letta.assert_not_called()
+        network_client.assert_not_called()
         self.assertEqual(hub._historico("sessao-core"), [])
 
     def test_shared_provider_client_rejects_redirects(self):
