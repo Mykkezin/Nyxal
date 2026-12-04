@@ -93,6 +93,19 @@ class TesteMemoriaConversacionalNixal(unittest.TestCase):
         self.assertFalse(leitura["sucesso"])
         self.assertEqual(self.caminho.read_bytes(), original)
 
+    def test_fifo_nao_bloqueia_e_e_rejeitado_como_memoria_degradada(self) -> None:
+        self.caminho.parent.mkdir(mode=0o700, parents=True)
+        os.mkfifo(self.caminho)
+
+        memoria = MemoriaConversacionalNixal(caminho=self.caminho)
+        estado = memoria.estado()
+
+        self.assertFalse(estado["sucesso"])
+        self.assertEqual(estado["estado"], "memoria_degradada")
+        self.assertEqual(estado["motivo"], "arquivo_de_memoria_nao_regular")
+        self.assertTrue(stat.S_ISFIFO(self.caminho.stat().st_mode))
+        self.assertTrue(self.caminho.exists())
+
     def test_schema_desconhecido_falha_fechado_e_preserva_arquivo(self) -> None:
         self.caminho.parent.mkdir(mode=0o700, parents=True)
         original = json.dumps({"versao": 999, "sessoes": {}}).encode()

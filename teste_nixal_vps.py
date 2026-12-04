@@ -57,6 +57,13 @@ def _rsa_fixture(bits: int = 2048, exponent: bytes = b"\x01\x00\x01") -> str:
 
 
 class VpsNyxOSTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._recursos_patch = patch.object(
+            VpsNyxOS, "_recursos_disponiveis", return_value=(32768, 16)
+        )
+        self._recursos_patch.start()
+        self.addCleanup(self._recursos_patch.stop)
+
     def test_provisionar_inclui_canal_virtio_para_qemu_guest_agent(self) -> None:
         with tempfile.TemporaryDirectory() as diretorio:
             raiz = Path(diretorio)
@@ -225,13 +232,13 @@ class VpsNyxOSTest(unittest.TestCase):
             imagem = storage / "base.img"
             imagem.write_bytes(b"fixture image")
             casos = (
-                {"memory_mb": True},
-                {"memory_mb": 32769},
-                {"vcpus": False},
-                {"vcpus": 17},
-                {"disk_gb": 257},
-                {"disk_gb": 8.0},
-                {"autostart": "true"},
+                ({"memory_mb": True}, "memoria_vps_invalida"),
+                ({"memory_mb": 32769}, "memoria_vps_invalida"),
+                ({"vcpus": False}, "vcpus_vps_invalido"),
+                ({"vcpus": 17}, "vcpus_vps_invalido"),
+                ({"disk_gb": 257}, "disco_vps_invalido"),
+                ({"disk_gb": 8.0}, "disco_vps_invalido"),
+                ({"autostart": "true"}, "autostart_vps_invalido"),
             )
             with patch.object(VpsNyxOS, "STORAGE", storage):
                 vps = VpsNyxOS()
@@ -239,9 +246,9 @@ class VpsNyxOSTest(unittest.TestCase):
                     patch.object(vps, "_tool", return_value="/usr/bin/fake-tool") as tool,
                     patch("nixal_vps.subprocess.run") as run,
                 ):
-                    for parametros in casos:
+                    for parametros, motivo in casos:
                         with self.subTest(parametros=parametros):
-                            with self.assertRaises(ValueError):
+                            with self.assertRaisesRegex(ValueError, motivo):
                                 vps.provisionar(
                                     nome="vps-teste",
                                     image_path=str(imagem),
@@ -250,7 +257,7 @@ class VpsNyxOSTest(unittest.TestCase):
                                 )
                     tool.assert_not_called()
                     run.assert_not_called()
-            self.assertEqual(list(storage.iterdir()), [imagem])
+            self.assertEqual(set(storage.iterdir()), {imagem})
 
     def test_provisionamento_rejeita_imagem_symlink_para_fora_do_storage(self) -> None:
         with tempfile.TemporaryDirectory() as diretorio:
@@ -290,8 +297,13 @@ class VpsNyxOSTest(unittest.TestCase):
                         )
                     tool.assert_not_called()
 
-    def test_recursos_disponiveis_retorna_limites_positivos(self) -> None:
-        memoria, cpus = VpsNyxOS._recursos_disponiveis()
+    def test_recursos_disponiveis_retorna_limites_validos(self) -> None:
+        # Este teste avalia o detector real; os demais usam recursos mockados.
+        self._recursos_patch.stop()
+        try:
+            memoria, cpus = VpsNyxOS._recursos_disponiveis()
+        finally:
+            self._recursos_patch.start()
         self.assertGreaterEqual(memoria, 0)
         self.assertGreaterEqual(cpus, 1)
         self.assertLessEqual(memoria, 32768)

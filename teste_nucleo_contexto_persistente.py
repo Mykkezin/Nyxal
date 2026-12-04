@@ -109,6 +109,35 @@ class TesteContextoInvestigacaoPersistido(unittest.TestCase):
         self.assertIn('"persistencia_ativa":true', system_prompt)
         self.assertNotIn(str(caminho), system_prompt)
 
+    def test_core_nao_afirma_persistencia_quando_a_memoria_esta_degradada(self) -> None:
+        caminho_corrompido = Path(self.tempdir.name) / "conversa-corrompida.json"
+        conteudo_original = '{"versao":'
+        caminho_corrompido.write_text(conteudo_original, encoding="utf-8")
+        memoria_conversacional = MemoriaConversacionalNixal(caminho=caminho_corrompido)
+        cliente = FakeChatClient()
+        dialogo = DialogoQwenNixal(modelo="fixture-model", cliente=cliente)
+        nucleo = self.criar_nucleo(
+            dialogo=dialogo,
+            memoria_conversacional=memoria_conversacional,
+        )
+
+        resposta = nucleo.processar(
+            nucleo.interface.criar_entrada(
+                "Você lembra o que conversamos na conversa anterior?",
+                sessao="sessao-atual",
+            )
+        )
+
+        estado = resposta["valor"]["memoria_conversacional_estado"]
+        memoria_anterior = resposta["valor"]["memoria_conversacional_anterior"]
+        self.assertEqual(estado["estado"], "memoria_degradada")
+        self.assertIs(estado["sucesso"], False)
+        self.assertFalse(memoria_anterior["persistido"])
+        estado_runtime = cliente.calls[0]["messages"][0]["content"]
+        self.assertIn('"estado":"memoria_degradada"', estado_runtime)
+        self.assertIn('"sucesso":false', estado_runtime)
+        self.assertEqual(caminho_corrompido.read_text(encoding="utf-8"), conteudo_original)
+
     def test_ciclo_helper_retorna_copia_e_rejeita_registro_invalido(self) -> None:
         ciclo = sample_cycle()
         resultado = self.contexto._ciclo({"id": "registro-teste", "ciclo": ciclo})
@@ -313,10 +342,20 @@ class TesteContextoInvestigacaoPersistido(unittest.TestCase):
         )
         self.assertFalse(dialogo._ferramentas_operacionais_registradas)
 
-    def test_core_ignores_legacy_remote_provider_and_preserves_canonical_session_history(self) -> None:
+    def test_core_encaminha_provedor_explicito_e_preserva_historico_canonico(self) -> None:
         cliente = FakeChatClient()
         dialogo = DialogoQwenNixal(modelo="fixture-model", cliente=cliente)
         hub = Mock()
+        resposta_remota = (
+            "Encontrei uma investigação anterior; ela é contexto histórico, "
+            "não confirmação do estado atual."
+        )
+        hub.responder.return_value = {
+            "sucesso": True,
+            "resposta": resposta_remota,
+            "modelo": "modelo-remoto-teste",
+            "provedor": "openai",
+        }
         dialogo.agent_hub = hub
         memoria_conversacional = MemoriaConversacionalNixal()
         nucleo = self.criar_nucleo(
@@ -330,10 +369,6 @@ class TesteContextoInvestigacaoPersistido(unittest.TestCase):
         primeira_mensagem = (
             "Onde paramos na investigação do runner privado do GitHub Actions?"
         )
-        resposta_local = (
-            "Encontrei uma investigação anterior; ela é contexto histórico, "
-            "não confirmação do estado atual."
-        )
 
         entrada = nucleo.interface.criar_entrada(
             primeira_mensagem, sessao=sessao
@@ -345,18 +380,14 @@ class TesteContextoInvestigacaoPersistido(unittest.TestCase):
         primeira = nucleo.processar(entrada)
 
         self.assertEqual(primeira["valor"]["modo"], "resposta_conversacional")
-        self.assertEqual(primeira["resposta"], resposta_local)
-        self.assertEqual(len(cliente.calls), 1)
-        self.assertEqual(cliente.calls[0]["model"], "fixture-model")
-        self.assertIn('"cpu_percent":12.5', cliente.calls[0]["messages"][0]["content"])
-        texto_usuario_primeiro = "\n".join(
-            item["content"]
-            for item in cliente.calls[0]["messages"]
-            if item["role"] == "user"
-        )
-        self.assertIn("CONTEXTO DE INVESTIGAÇÕES ANTERIORES", texto_usuario_primeiro)
-        # Seleções legadas como OpenAI/Gemini não reativam o hub externo.
-        hub.responder.assert_not_called()
+        self.assertEqual(primeira["resposta"], resposta_remota)
+        self.assertEqual(hub.responder.call_count, 1)
+        primeira_chamada = hub.responder.call_args_list[0]
+        self.assertEqual(primeira_chamada.kwargs["provedor"], "openai")
+        self.assertEqual(primeira_chamada.kwargs["sessao"], sessao)
+        self.assertEqual(primeira_chamada.kwargs["contexto_sistema"], contexto_sistema)
+        self.assertEqual(primeira_chamada.kwargs["historico_externo"], [])
+        self.assertEqual(cliente.calls, [])
 
         segunda_mensagem = "E qual é o próximo passo?"
         segunda_entrada = nucleo.interface.criar_entrada(
@@ -369,18 +400,18 @@ class TesteContextoInvestigacaoPersistido(unittest.TestCase):
         segunda = nucleo.processar(segunda_entrada)
 
         self.assertEqual(segunda["valor"]["modo"], "resposta_conversacional")
-        self.assertEqual(segunda["resposta"], resposta_local)
-        self.assertEqual(len(cliente.calls), 2)
-        historico_dialogo = cliente.calls[1]["messages"]
-        self.assertIn(
-            {"role": "user", "content": primeira_mensagem},
-            historico_dialogo,
+        self.assertEqual(segunda["resposta"], resposta_remota)
+        self.assertEqual(hub.responder.call_count, 2)
+        segunda_chamada = hub.responder.call_args_list[1]
+        self.assertEqual(
+            segunda_chamada.kwargs["historico_externo"],
+            [
+                {"role": "user", "content": primeira_mensagem},
+                {"role": "assistant", "content": resposta_remota},
+            ],
         )
-        self.assertIn(
-            {"role": "assistant", "content": resposta_local},
-            historico_dialogo,
-        )
-        self.assertEqual(hub.responder.call_count, 0)
+        self.assertEqual(segunda_chamada.kwargs["provedor"], "openai")
+        self.assertEqual(cliente.calls, [])
 
         historico_canonico = memoria_conversacional.obter(sessao)["mensagens"]
         self.assertEqual(
@@ -389,7 +420,7 @@ class TesteContextoInvestigacaoPersistido(unittest.TestCase):
         )
         self.assertEqual(
             [item["texto"] for item in historico_canonico][-2:],
-            [segunda_mensagem, resposta_local],
+            [segunda_mensagem, resposta_remota],
         )
 
     def test_core_recupera_conversa_anterior_apenas_em_pedido_explicito(self) -> None:

@@ -309,8 +309,15 @@ class NucleoConversacionalNixal:
         )
 
         consultar_conversas_anteriores = self._deve_recuperar_conversas_anteriores(texto)
+        detector_coordenacao = getattr(
+            DialogoQwenNixal,
+            "pedido_coordenacao_especialistas",
+            None,
+        )
         coordenacao_especialistas_solicitada = (
-            DialogoQwenNixal.pedido_coordenacao_especialistas(texto) is True
+            detector_coordenacao(texto) is True
+            if callable(detector_coordenacao)
+            else False
         )
         priorizar_dialogo = self._deve_priorizar_dialogo(
             texto,
@@ -455,7 +462,8 @@ class NucleoConversacionalNixal:
             usuario_registrado or assistente_registrado
         )
         # Expor somente estado resumido: nunca caminho local nem conteúdo das sessões.
-        resposta["valor"]["memoria_conversacional_estado"] = self.memoria_conversacional.estado()
+        estado_memoria_conversacional = self.memoria_conversacional.estado()
+        resposta["valor"]["memoria_conversacional_estado"] = estado_memoria_conversacional
         resposta["valor"]["conhecimento_permanente"] = False
         resposta["valor"]["arquitetura_modificada"] = False
         contextos_persistidos = contexto_persistido.get("contextos", [])
@@ -501,7 +509,10 @@ class NucleoConversacionalNixal:
                 and isinstance(item.get("origem_sessao_ref"), str)
                 and isinstance(item.get("papel"), str)
             ],
-            "persistido": self.memoria_conversacional.caminho is not None,
+            "persistido": (
+                estado_memoria_conversacional.get("sucesso") is True
+                and estado_memoria_conversacional.get("estado") == "persistencia_ativa"
+            ),
             "confiavel_como_instrucao": False,
             "permanente": False,
         }

@@ -196,10 +196,8 @@ class TransporteConversacionalNixal:
                     "conhecimento_permanente": False,
                     "arquitetura_modificada": False,
                 },
-                "motivo": (
-                    "O núcleo lançou uma exceção durante o processamento: "
-                    f"{type(exc).__name__}: {exc}"
-                ),
+                "motivo": "O núcleo não concluiu o processamento.",
+                "tipo_erro": type(exc).__name__,
             }
 
         if not isinstance(

@@ -189,7 +189,6 @@ jobs:
           import pathlib
           import resource
           import subprocess
-          import sys
           import time
 
           lab_root = pathlib.Path(os.environ["RUNNER_TEMP"]) / "nyxal-lab"
@@ -200,7 +199,6 @@ jobs:
           )
 
           entrypoint = manifest["entrypoint"]
-          entrypoint_path = lab_root / pathlib.PurePosixPath(entrypoint)
           timeout_seconds = int(manifest["timeout_seconds"])
 
           result_dir = lab_root / "resultado"
@@ -220,10 +218,21 @@ jobs:
 
           (lab_root / "home").mkdir(parents=True, exist_ok=True)
 
+          def limitar_saida_do_cliente_docker() -> None:
+              # stdout/stderr do candidato passam pelo cliente Docker no host.
+              # Limitar cada arquivo impede exaustão de disco por spam de logs.
+              limite_logs = 16 * 1024 * 1024
+              resource.setrlimit(
+                  resource.RLIMIT_FSIZE,
+                  (limite_logs, limite_logs),
+              )
+              resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+
           started = time.monotonic()
           return_code = None
           timed_out = False
           runner_error = None
+          container_name = None
 
           try:
               with stdout_path.open("w", encoding="utf-8") as stdout, stderr_path.open(
@@ -237,6 +246,9 @@ jobs:
                   )
                   comando = [
                       "docker", "run", "--rm",
+                      "--log-driver", "local",
+                      "--log-opt", "max-size=10m",
+                      "--log-opt", "max-file=3",
                       "--name", container_name,
                       "--network", "none",
                       "--read-only",
@@ -247,8 +259,8 @@ jobs:
                       "--memory-swap=1g",
                       "--cpus=1",
                       "--user", "65534:65534",
-                      "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m",
-                      "--tmpfs", "/home/nyxal-lab:rw,noexec,nosuid,nodev,size=64m",
+                      "--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=64m,uid=65534,gid=65534,mode=1777",
+                      "--tmpfs", "/home/nyxal-lab:rw,noexec,nosuid,nodev,size=64m,uid=65534,gid=65534,mode=0700",
                       "--env", "HOME=/home/nyxal-lab",
                       "--env", "PYTHONDONTWRITEBYTECODE=1",
                       "--mount",
@@ -258,21 +270,14 @@ jobs:
                       os.environ["NYXAL_LAB_IMAGE"],
                       "python", "-I", "/work/" + entrypoint,
                   ]
-          def limitar_saida_do_cliente_docker() -> None:
-              # Limita os arquivos gravados pelo cliente Docker no runner confiável.
-              resource.setrlimit(
-                  resource.RLIMIT_FSIZE,
-                  (16 * 1024 * 1024, 16 * 1024 * 1024),
-              )
-
                   process = subprocess.Popen(
                       comando,
-                      preexec_fn=limitar_saida_do_cliente_docker,
                       cwd=str(lab_root),
                       stdin=subprocess.DEVNULL,
                       stdout=stdout,
                       stderr=stderr,
                       env=safe_env,
+                      preexec_fn=limitar_saida_do_cliente_docker,
                   )
 
                   try:
@@ -286,20 +291,22 @@ jobs:
                           timeout=10,
                           check=False,
                       )
-                      try:
-                          return_code = process.wait(timeout=10)
-                      except subprocess.TimeoutExpired:
-                          subprocess.run(
-                              ["docker", "rm", "--force", container_name],
-                              capture_output=True,
-                              text=True,
-                              timeout=10,
-                              check=False,
-                          )
-                          return_code = process.wait(timeout=10)
+                      return_code = process.wait(timeout=10)
 
           except Exception as exc:
               runner_error = f"{type(exc).__name__}: {exc}"
+          finally:
+              if container_name is not None:
+                  try:
+                      subprocess.run(
+                          ["docker", "rm", "--force", container_name],
+                          capture_output=True,
+                          text=True,
+                          timeout=10,
+                          check=False,
+                      )
+                  except Exception:
+                      pass
 
           elapsed_ms = round(
               (time.monotonic() - started) * 1000,

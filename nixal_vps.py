@@ -16,7 +16,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 
@@ -433,52 +433,198 @@ class VpsNyxOS:
 
     @staticmethod
     def _recursos_disponiveis() -> tuple[int, int]:
-        """Retorna RAM/CPU utilizáveis, respeitando limites cgroup v2/v1.
+        """Calcula RAM/CPU disponíveis usando o cgroup real do processo.
 
-        O limite do container/cgroup tem precedência sobre a capacidade física
-        do host. Valores inválidos ou ilimitados usam o fallback conservador.
+        A associação é obtida de /proc/self/cgroup e /proc/self/mountinfo.
+        Os limites finitos são avaliados no cgroup atual e em todos os
+        ancestrais visíveis. Se uma hierarquia presente não puder ser
+        resolvida, o resultado é conservador para impedir overcommit.
         """
-        memoria_mb: int | None = None
-        cpus: int | None = None
 
-        # cgroup v2
-        try:
-            limite = Path("/sys/fs/cgroup/memory.max").read_text(encoding="ascii").strip()
-            atual = Path("/sys/fs/cgroup/memory.current").read_text(encoding="ascii").strip()
-            if limite != "max":
-                limite_bytes = int(limite)
-                atual_bytes = int(atual)
-                disponivel = max(0, limite_bytes - atual_bytes)
-                memoria_mb = disponivel // (1024 * 1024)
-        except (OSError, ValueError):
-            pass
-        try:
-            quota = int(Path("/sys/fs/cgroup/cpu.max").read_text(encoding="ascii").split()[0])
-            periodo = int(Path("/sys/fs/cgroup/cpu.max").read_text(encoding="ascii").split()[1])
-            if quota > 0 and periodo > 0:
-                cpus = max(1, quota // periodo)
-        except (OSError, ValueError, IndexError):
-            pass
-
-        # cgroup v1, quando v2 não está disponível.
-        if memoria_mb is None:
+        def ler(path: Path) -> str | None:
             try:
-                limite = int(Path("/sys/fs/cgroup/memory/memory.limit_in_bytes").read_text(encoding="ascii").strip())
-                atual = int(Path("/sys/fs/cgroup/memory/memory.usage_in_bytes").read_text(encoding="ascii").strip())
-                if 0 < limite < (1 << 60):
-                    memoria_mb = max(0, limite - atual) // (1024 * 1024)
-            except (OSError, ValueError):
-                pass
-        if cpus is None:
-            try:
-                quota = int(Path("/sys/fs/cgroup/cpu/cpu.cfs_quota_us").read_text(encoding="ascii").strip())
-                periodo = int(Path("/sys/fs/cgroup/cpu/cpu.cfs_period_us").read_text(encoding="ascii").strip())
-                if quota > 0 and periodo > 0:
-                    cpus = max(1, quota // periodo)
-            except (OSError, ValueError):
-                pass
+                return path.read_text(encoding="ascii").strip()
+            except (OSError, UnicodeError):
+                return None
 
-        if memoria_mb is None:
+        def decodificar_mount_path(value: str) -> str:
+            return re.sub(
+                r"\\([0-7]{3})",
+                lambda match: chr(int(match.group(1), 8)),
+                value,
+            )
+
+        def resolver_diretorio(
+            cgroup_path: str,
+            mount_root: str,
+            mount_point: str,
+        ) -> Path | None:
+            cgroup = PurePosixPath(decodificar_mount_path(cgroup_path))
+            root = PurePosixPath(decodificar_mount_path(mount_root))
+            mount = Path(decodificar_mount_path(mount_point))
+            if ".." in cgroup.parts or ".." in root.parts:
+                return None
+
+            if cgroup == PurePosixPath("/") and root != PurePosixPath("/"):
+                relativo = PurePosixPath(".")
+            elif root == PurePosixPath("/") or cgroup == root or cgroup.is_relative_to(root):
+                relativo = cgroup.relative_to(root)
+            else:
+                # Em namespaces de cgroup, /proc/self/cgroup pode ser relativo
+                # à raiz exposta no mount, enquanto mountinfo informa o root real.
+                relativo = PurePosixPath(*cgroup.parts[1:])
+
+            candidato = mount.joinpath(*relativo.parts)
+            if candidato != mount and mount not in candidato.parents:
+                return None
+            return candidato
+
+        def ancestrais(diretorio: Path, mount_point: str):
+            raiz = Path(decodificar_mount_path(mount_point))
+            atual = diretorio
+            if atual != raiz and raiz not in atual.parents:
+                return
+            while True:
+                yield atual
+                if atual == raiz:
+                    break
+                atual = atual.parent
+
+        caminhos_v1: dict[str, str] = {}
+        caminho_v2: str | None = None
+        try:
+            linhas_cgroup = Path("/proc/self/cgroup").read_text(encoding="ascii").splitlines()
+        except (OSError, UnicodeError):
+            linhas_cgroup = []
+
+        for linha in linhas_cgroup:
+            partes = linha.split(":", 2)
+            if len(partes) != 3:
+                continue
+            hierarquia, controladores, caminho = partes
+            if hierarquia == "0" and not controladores:
+                caminho_v2 = caminho
+            else:
+                for controlador in controladores.split(","):
+                    if controlador:
+                        caminhos_v1[controlador] = caminho
+
+        try:
+            linhas_mountinfo = Path("/proc/self/mountinfo").read_text(encoding="ascii").splitlines()
+        except (OSError, UnicodeError):
+            linhas_mountinfo = []
+
+        montagens: list[tuple[str, str, str, set[str]]] = []
+        for linha in linhas_mountinfo:
+            campos = linha.split()
+            try:
+                separador = campos.index("-")
+                filesystem = campos[separador + 1]
+                mount_root = decodificar_mount_path(campos[3])
+                mount_point = decodificar_mount_path(campos[4])
+                opcoes = set(campos[5].split(","))
+                if len(campos) > separador + 3:
+                    opcoes.update(campos[separador + 3].split(","))
+            except (ValueError, IndexError):
+                continue
+            if filesystem in {"cgroup", "cgroup2"}:
+                montagens.append((filesystem, mount_root, mount_point, opcoes))
+
+        limites_memoria_mb: list[int] = []
+        limites_cpus: list[int] = []
+        cgroup_detectado = False
+        hierarquia_nao_resolvida = False
+
+        montagens_v2 = [item for item in montagens if item[0] == "cgroup2"]
+        if montagens_v2:
+            cgroup_detectado = True
+            if caminho_v2 is None:
+                hierarquia_nao_resolvida = True
+            else:
+                for _filesystem, mount_root, mount_point, _opcoes in montagens_v2:
+                    diretorio = resolver_diretorio(caminho_v2, mount_root, mount_point)
+                    if diretorio is None:
+                        hierarquia_nao_resolvida = True
+                        continue
+                    for ancestral in ancestrais(diretorio, mount_point):
+                        limite_memoria = ler(ancestral / "memory.max")
+                        if limite_memoria not in (None, "max"):
+                            uso_memoria = ler(ancestral / "memory.current")
+                            try:
+                                limite_bytes = int(limite_memoria)
+                                uso_bytes = int(uso_memoria) if uso_memoria is not None else -1
+                                if limite_bytes < 0 or uso_bytes < 0:
+                                    raise ValueError("limite cgroup v2 inválido")
+                                limites_memoria_mb.append(
+                                    max(0, limite_bytes - uso_bytes) // (1024 * 1024)
+                                )
+                            except ValueError:
+                                hierarquia_nao_resolvida = True
+
+                        limite_cpu = ler(ancestral / "cpu.max")
+                        if limite_cpu is not None:
+                            partes_cpu = limite_cpu.split()
+                            if len(partes_cpu) == 2 and partes_cpu[0] != "max":
+                                try:
+                                    quota, periodo = int(partes_cpu[0]), int(partes_cpu[1])
+                                    if quota > 0 and periodo > 0:
+                                        limites_cpus.append(max(1, quota // periodo))
+                                except ValueError:
+                                    hierarquia_nao_resolvida = True
+
+        else:
+            montagens_v1 = [item for item in montagens if item[0] == "cgroup"]
+            for _filesystem, mount_root, mount_point, opcoes in montagens_v1:
+                controladores = {item for item in opcoes if item}
+                for controlador in ("memory", "cpu"):
+                    if controlador not in controladores:
+                        continue
+                    cgroup_detectado = True
+                    caminho = caminhos_v1.get(controlador)
+                    if caminho is None:
+                        hierarquia_nao_resolvida = True
+                        continue
+                    diretorio = resolver_diretorio(caminho, mount_root, mount_point)
+                    if diretorio is None:
+                        hierarquia_nao_resolvida = True
+                        continue
+                    for ancestral in ancestrais(diretorio, mount_point):
+                        if controlador == "memory":
+                            limite = ler(ancestral / "memory.limit_in_bytes")
+                            uso = ler(ancestral / "memory.usage_in_bytes")
+                            if limite is not None:
+                                try:
+                                    limite_bytes = int(limite)
+                                    uso_bytes = int(uso) if uso is not None else -1
+                                    # cgroup v1 representa "ilimitado" com
+                                    # valores próximos ao teto inteiro.
+                                    if 0 < limite_bytes < (1 << 60):
+                                        if uso_bytes < 0:
+                                            raise ValueError("uso cgroup v1 indisponível")
+                                        limites_memoria_mb.append(
+                                            max(0, limite_bytes - uso_bytes) // (1024 * 1024)
+                                        )
+                                except ValueError:
+                                    hierarquia_nao_resolvida = True
+                        else:
+                            quota = ler(ancestral / "cpu.cfs_quota_us")
+                            periodo = ler(ancestral / "cpu.cfs_period_us")
+                            if quota is not None and periodo is not None:
+                                try:
+                                    quota_us, periodo_us = int(quota), int(periodo)
+                                    if quota_us > 0 and periodo_us > 0:
+                                        limites_cpus.append(max(1, quota_us // periodo_us))
+                                except ValueError:
+                                    hierarquia_nao_resolvida = True
+
+        if hierarquia_nao_resolvida:
+            # Não substituir um cgroup ilegível pelo total físico do host.
+            return 0, 1
+
+        if limites_memoria_mb:
+            memoria_mb = min(limites_memoria_mb)
+        elif cgroup_detectado:
+            # Há uma hierarquia cgroup, mas nenhum limite finito foi exposto.
             try:
                 memoria_fisica_mb = int(
                     os.sysconf("SC_PAGE_SIZE")
@@ -487,11 +633,27 @@ class VpsNyxOS:
                 )
                 memoria_mb = max(0, int(memoria_fisica_mb * 0.8))
             except (AttributeError, OSError, ValueError):
-                memoria_mb = 4096
-        if cpus is None:
-            cpus = max(1, os.cpu_count() or 1)
+                memoria_mb = 0
+        else:
+            try:
+                memoria_fisica_mb = int(
+                    os.sysconf("SC_PAGE_SIZE")
+                    * os.sysconf("SC_PHYS_PAGES")
+                    / (1024 * 1024)
+                )
+                memoria_mb = max(0, int(memoria_fisica_mb * 0.8))
+            except (AttributeError, OSError, ValueError):
+                memoria_mb = 0
 
-        return min(32768, memoria_mb), min(16, cpus)
+        if limites_cpus:
+            cpus = min(limites_cpus)
+        else:
+            try:
+                cpus = len(os.sched_getaffinity(0))
+            except (AttributeError, OSError):
+                cpus = os.cpu_count() or 1
+
+        return min(32768, memoria_mb), min(16, max(1, cpus))
 
     def provisionar(
         self,
@@ -537,8 +699,6 @@ class VpsNyxOS:
             raise ValueError("ssh_public_key_obrigatoria")
         ssh_public_key = self._validar_chave_ssh(ssh_public_key)
 
-        # Validar o caminho lexical antes do resolve: symlink que aponta
-        # para fora não pode ser legitimado pela resolução do destino.
         source_lexical = Path(image_path).expanduser()
         storage_lexical = Path(self.STORAGE).expanduser()
         if source_lexical.is_symlink():
