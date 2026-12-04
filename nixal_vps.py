@@ -550,10 +550,20 @@ class VpsNyxOS:
         if montagens_v2:
             if caminho_v2 is None:
                 raise RuntimeError("recursos_vps_indisponiveis")
+
+            # Pode haver mais de uma montagem visível da mesma hierarquia.
+            # Ignore pontos que não mapeiam o cgroup do processo, mas nunca
+            # trate uma hierarquia v2 inteiramente não resolvida como ilimitada.
+            diretorios_v2_resolvidos: list[tuple[Path, str]] = []
             for _filesystem, mount_root, mount_point, _opcoes in montagens_v2:
                 diretorio = resolver_diretorio(caminho_v2, mount_root, mount_point)
-                if diretorio is None:
-                    raise RuntimeError("recursos_vps_indisponiveis")
+                if diretorio is not None and diretorio.is_dir():
+                    diretorios_v2_resolvidos.append((diretorio, mount_point))
+
+            if not diretorios_v2_resolvidos:
+                raise RuntimeError("recursos_vps_indisponiveis")
+
+            for diretorio, mount_point in diretorios_v2_resolvidos:
                 for ancestral in ancestrais(diretorio, mount_point):
                     limite_memoria = ler(ancestral / "memory.max")
                     if limite_memoria is not None:
@@ -651,14 +661,24 @@ class VpsNyxOS:
         if limites_memoria_mb:
             memoria_mb = min(limites_memoria_mb)
         else:
+            # Sem limite cgroup aplicável, use a RAM realmente disponível ao
+            # host (reclaimable incluída), não uma fração da RAM física total.
+            # Reservamos 20% para o sistema e para a própria operação de VPS.
             try:
-                memoria_fisica_mb = int(
-                    os.sysconf("SC_PAGE_SIZE")
-                    * os.sysconf("SC_PHYS_PAGES")
-                    / (1024 * 1024)
-                )
-                memoria_mb = max(0, int(memoria_fisica_mb * 0.8))
-            except (AttributeError, OSError, ValueError) as erro:
+                memoria_disponivel_kb: int | None = None
+                for linha in Path("/proc/meminfo").read_text(encoding="ascii").splitlines():
+                    if linha.startswith("MemAvailable:"):
+                        partes_memoria = linha.split()
+                        if len(partes_memoria) != 3 or partes_memoria[2] != "kB":
+                            raise ValueError("MemAvailable inválido")
+                        memoria_disponivel_kb = int(partes_memoria[1])
+                        if memoria_disponivel_kb < 0:
+                            raise ValueError("MemAvailable negativo")
+                        break
+                if memoria_disponivel_kb is None:
+                    raise ValueError("MemAvailable ausente")
+                memoria_mb = max(0, (memoria_disponivel_kb * 4 // 5) // 1024)
+            except (OSError, UnicodeError, ValueError) as erro:
                 raise RuntimeError("recursos_vps_indisponiveis") from erro
 
         try:
