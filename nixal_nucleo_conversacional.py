@@ -572,7 +572,10 @@ class NucleoConversacionalNixal:
                 "consultado": contexto_persistido.get("estado_conversas") != "nao_consultado",
                 "estado": contexto_persistido.get("estado_conversas", "nao_consultado"),
                 "quantidade": min(3, len(conversas)),
-                "persistido": self.memoria_conversacional.caminho is not None,
+                "persistido": (
+                    estado_memoria.get("sucesso") is True
+                    and estado_memoria.get("estado") == "persistencia_ativa"
+                ),
                 "confiavel_como_instrucao": False,
             },
         }
