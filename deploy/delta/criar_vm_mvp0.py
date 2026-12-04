@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 """Create the disposable DELTA MVP-0 bootstrap VM using NyxOS's existing KVM layer.
 
-This is an explicit, interactive operation. It does not install host packages, modify
-host services, enable VM autostart, or touch repository-local operational JSON/log files.
+This is an explicit, interactive operation. It does not install host packages or modify
+host services; VM autostart remains disabled unless explicitly requested with --autostart.
+It does not touch repository-local operational JSON/log files.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Sequence
 
@@ -237,11 +240,15 @@ def main() -> int:
         image_hash = verify_image(image)
         check_libvirt(args.name)
 
+        base_image_size = image.stat().st_size
+        # Keep the safety reserve after staging one verified copy and allowing
+        # for the requested QCOW2 capacity during conversion.
+        minimum_free_bytes = MIN_FREE_BYTES + base_image_size + args.disk_gb * GIB
         available, measured_path = free_space(storage)
-        if available < MIN_FREE_BYTES:
+        if available < minimum_free_bytes:
             raise RuntimeError(
                 f"espaco_livre_insuficiente:{available / GIB:.1f} GiB em {measured_path}; "
-                f"mínimo seguro para este protótipo: {MIN_FREE_BYTES / GIB:.0f} GiB"
+                f"mínimo conservador com staging e disco QCOW2: {minimum_free_bytes / GIB:.1f} GiB"
             )
 
         print("DELTA / NyxOS — plano de criação da VM MVP-0")
@@ -252,6 +259,7 @@ def main() -> int:
         print(f"SHA-256: {image_hash}")
         print(f"Armazenamento: {storage}")
         print(f"Espaço livre medido em {measured_path}: {available / GIB:.1f} GiB")
+        print(f"Reserva mínima após staging e disco QCOW2: {minimum_free_bytes / GIB:.1f} GiB")
         print(f"Recursos: {args.vcpus} vCPU | {args.memory_mb} MiB RAM | {args.disk_gb} GiB virtuais QCOW2")
         print("Rede: libvirt 'default'; sem bridge público")
         print(f"Chave pública SSH: {key_path} (conteúdo não exibido)")
@@ -274,16 +282,42 @@ def main() -> int:
         key_fields = key_path.read_text(encoding="utf-8").split()
         # Pass only the key type and encoded key to cloud-init; omit the free-form comment.
         public_key_for_cloud_init = " ".join(key_fields[:2])
-        result = VpsNyxOS().provisionar(
-            nome=args.name,
-            image_path=str(image),
-            memory_mb=args.memory_mb,
-            vcpus=args.vcpus,
-            disk_gb=args.disk_gb,
-            autostart=args.autostart,
-            username="ubuntu",
-            ssh_public_key=public_key_for_cloud_init,
-        )
+        # The VPS core intentionally accepts base images only from its dedicated
+        # storage directory. Keep the original image (often under ~/NyxOS/VPS)
+        # untouched and stage a verified copy on that storage filesystem.
+        with tempfile.TemporaryDirectory(
+            prefix=".delta-mvp0-base-image-",
+            dir=str(storage),
+        ) as staging_directory:
+            staged_image = Path(staging_directory) / image.name
+            with image.open("rb") as source, staged_image.open("xb") as destination:
+                shutil.copyfileobj(source, destination, length=1024 * 1024)
+
+            if staged_image.is_symlink() or not staged_image.is_file():
+                raise RuntimeError("copia_temporaria_da_imagem_invalida")
+            try:
+                staged_image_real = staged_image.resolve(strict=True)
+                staged_image_real.relative_to(storage.resolve(strict=True))
+            except (OSError, ValueError) as exc:
+                raise RuntimeError("copia_temporaria_fora_do_storage") from exc
+
+            digest = hashlib.sha256()
+            with staged_image.open("rb") as staged_file:
+                for chunk in iter(lambda: staged_file.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            if digest.hexdigest().lower() != image_hash.lower():
+                raise RuntimeError("SHA256_da_imagem_temporaria_nao_confere")
+
+            result = VpsNyxOS().provisionar(
+                nome=args.name,
+                image_path=str(staged_image),
+                memory_mb=args.memory_mb,
+                vcpus=args.vcpus,
+                disk_gb=args.disk_gb,
+                autostart=args.autostart,
+                username="ubuntu",
+                ssh_public_key=public_key_for_cloud_init,
+            )
         if not result.get("sucesso"):
             print("ERRO: o provisionador não confirmou sucesso.", file=sys.stderr)
             print(result, file=sys.stderr)

@@ -68,7 +68,7 @@ printf '%s\n' '=================================================='
 printf 'Diretório de sistema acessível ao QEMU: %s\n' "${STORAGE_ROOT}"
 printf 'Novo diretório isolado: %s\n' "${TARGET}"
 printf 'Espaço livre: %s GiB\n' "${FREE_GIB}"
-printf 'Imagem base (permanece na home; provisionador a lê para conversão): %s\n' "${BASE_IMAGE}"
+printf 'Imagem base (permanece na home; o helper copia temporariamente e verifica SHA-256 no storage): %s\n' "${BASE_IMAGE}"
 printf 'ACL será aplicada somente ao novo diretório; nenhuma ACL será adicionada à home.\n'
 printf 'O pool VPS existente não será alterado nem usado para os discos da VM.\n'
 printf 'Não serão instalados pacotes, alterados serviços ou removidos arquivos.\n'
