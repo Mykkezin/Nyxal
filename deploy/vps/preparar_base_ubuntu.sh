@@ -97,7 +97,7 @@ verify_sha256() {
         echo "Obtido:   ${actual}" >&2
         return 1
     fi
-    printf '%s  %s\\n' "${expected}" "${FILENAME}" > "${SIDECAR_TMP}"
+    printf '%s  %s\n' "${expected}" "${FILENAME}" > "${SIDECAR_TMP}"
     chmod 0600 "${SIDECAR_TMP}"
     echo "SHA-256 OK: ${actual}"
 }
