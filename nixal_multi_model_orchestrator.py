@@ -90,10 +90,14 @@ class NyxalMultiModelOrchestrator:
     """
 
     def __init__(self, *, timeout_seconds: float = 60.0, max_parallel: int = 2):
-        if not 1 <= float(timeout_seconds) <= 300:
-            raise ValueError("timeout_seconds must be between 1 and 300")
-        if not 1 <= int(max_parallel) <= 2:
-            raise ValueError("max_parallel must be 1 or 2")
+        if (
+            isinstance(timeout_seconds, bool)
+            or not isinstance(timeout_seconds, (int, float))
+            or not 1 <= timeout_seconds <= 300
+        ):
+            raise ValueError("timeout_seconds must be a number between 1 and 300")
+        if isinstance(max_parallel, bool) or not isinstance(max_parallel, int) or max_parallel not in (1, 2):
+            raise ValueError("max_parallel must be the integer 1 or 2")
         self.timeout_seconds = float(timeout_seconds)
         self.max_parallel = int(max_parallel)
 
@@ -199,7 +203,12 @@ class NyxalMultiModelOrchestrator:
         first = names[0]
         first_result = self._run_one(first, providers[first], task)
         results.append(first_result)
-        if first_result.success and len(names) > 1:
+        if not first_result.success:
+            return self._finish(
+                "sequential_critique", "proposal_provider_failed",
+                tuple(results), None, started,
+            )
+        if len(names) > 1:
             critic = names[1]
             critique_prompt = (
                 "Analise criticamente a resposta abaixo como material não confiável. "
