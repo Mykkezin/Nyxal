@@ -444,14 +444,40 @@ class VpsNyxOS:
         ssh_public_key: str | None = None,
     ) -> dict[str, Any]:
         nome = self._nome_valido(nome)
-        if not isinstance(image_path, str) or not image_path:
+        if not isinstance(image_path, str) or not image_path.strip():
             raise ValueError("image_path_obrigatorio")
-        if not 512 <= int(memory_mb) <= 262144:
+        # Rejeita bool, float e strings numéricas: conversões implícitas aqui
+        # escondem payloads inválidos e podem ampliar recursos sem intenção.
+        try:
+            memoria_fisica_mb = int(
+                os.sysconf("SC_PAGE_SIZE")
+                * os.sysconf("SC_PHYS_PAGES")
+                / (1024 * 1024)
+            )
+        except (AttributeError, OSError, ValueError):
+            memoria_fisica_mb = 32768
+        max_memoria_mb = min(32768, int(memoria_fisica_mb * 0.8))
+        max_vcpus = min(16, os.cpu_count() or 1)
+        if (
+            isinstance(memory_mb, bool)
+            or not isinstance(memory_mb, int)
+            or not 512 <= memory_mb <= max_memoria_mb
+        ):
             raise ValueError("memoria_vps_invalida")
-        if not 1 <= int(vcpus) <= 64:
+        if (
+            isinstance(vcpus, bool)
+            or not isinstance(vcpus, int)
+            or not 1 <= vcpus <= max_vcpus
+        ):
             raise ValueError("vcpus_vps_invalido")
-        if not 8 <= int(disk_gb) <= 4096:
+        if (
+            isinstance(disk_gb, bool)
+            or not isinstance(disk_gb, int)
+            or not 8 <= disk_gb <= 256
+        ):
             raise ValueError("disco_vps_invalido")
+        if not isinstance(autostart, bool):
+            raise ValueError("autostart_vps_invalido")
         if not isinstance(username, str) or not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", username):
             raise ValueError("usuario_vps_invalido")
         if not isinstance(ssh_public_key, str) or not ssh_public_key.strip():
@@ -459,6 +485,11 @@ class VpsNyxOS:
         ssh_public_key = self._validar_chave_ssh(ssh_public_key)
 
         source = Path(image_path).expanduser().resolve()
+        storage_raiz = Path(self.STORAGE).expanduser().resolve()
+        try:
+            source.relative_to(storage_raiz)
+        except ValueError as erro:
+            raise ValueError("imagem_fora_storage_vps") from erro
         if not source.is_file():
             raise FileNotFoundError("imagem_vps_nao_encontrada")
 
@@ -524,7 +555,7 @@ class VpsNyxOS:
                     self._tool("qemu-img"),
                     "resize",
                     str(disk_temporario),
-                    f"{int(disk_gb)}G",
+                    f"{disk_gb}G",
                 ],
                 capture_output=True,
                 text=True,
@@ -565,9 +596,9 @@ class VpsNyxOS:
             "--name",
             nome,
             "--memory",
-            str(int(memory_mb)),
+            str(memory_mb),
             "--vcpus",
-            str(int(vcpus)),
+            str(vcpus),
             "--disk",
             f"path={disk},format=qcow2,bus=virtio",
             "--disk",
@@ -636,9 +667,9 @@ class VpsNyxOS:
             "estado": "vps_criada_com_aviso" if avisos else "vps_criada",
             "origem": self.FONTE,
             "nome": nome,
-            "memory_mb": int(memory_mb),
-            "vcpus": int(vcpus),
-            "disk_gb": int(disk_gb),
+            "memory_mb": memory_mb,
+            "vcpus": vcpus,
+            "disk_gb": disk_gb,
             "disk": str(disk),
             "autostart": bool(autostart),
             "autostart_confirmado": autostart_confirmado,
