@@ -456,7 +456,7 @@ class VpsNyxOS:
             )
         except (AttributeError, OSError, ValueError):
             memoria_fisica_mb = 32768
-        max_memoria_mb = min(32768, max(512, int(memoria_fisica_mb * 0.8)))
+        max_memoria_mb = min(32768, int(memoria_fisica_mb * 0.8))
         max_vcpus = min(16, os.cpu_count() or 1)
         if (
             isinstance(memory_mb, bool)
