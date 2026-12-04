@@ -81,6 +81,7 @@ teste_nixal_padroes_recorrentes_operacional.py
 teste_nixal_qualificacao_evidencia_operacional.py
 teste_nixal_reutilizacao_evidencia_operacional.py
 teste_normalizacao_semantica.py
+teste_nyxal_tool_use.py
 teste_nyxos_estado_presenca.py
 teste_operacao_contexto.py
 teste_planejamento_coleta_evidencias_56_4_24.py
