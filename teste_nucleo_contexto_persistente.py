@@ -673,13 +673,12 @@ class TesteContextoInvestigacaoPersistido(unittest.TestCase):
         dialogo = DialogoQwenNixal(modelo="fixture-model", cliente=cliente)
         payload_privado = "api_key=segredo-telemetria /home/operador/.ssh/authorized_keys"
 
-        def responder_com_ferramentas(
-            texto: str,
-            historico=None,
-            sessao=None,
-            estado_runtime_nyxal=None,
-            **kwargs,
-        ):
+        def responder_com_ferramentas(*args, **kwargs):
+            self.assertTrue(args)
+            self.assertIsInstance(args[0], str)
+            self.assertIn("historico", kwargs)
+            self.assertIn("sessao", kwargs)
+            self.assertIn("estado_runtime_nyxal", kwargs)
             return {
                 "sucesso": True,
                 "estado": "resposta_gerada",
@@ -782,8 +781,7 @@ class TesteContextoInvestigacaoPersistido(unittest.TestCase):
         self.assertNotIn("SBSP", str(telemetria))
 
     def test_core_registra_capacidade_direta_falha_sem_confundir_com_ferramentas_qwen(self) -> None:
-        cliente = FakeChatClient()
-        dialogo = DialogoQwenNixal(modelo="fixture-model", cliente=cliente)
+        dialogo = DialogoQwenNixal(modelo="fixture-model", cliente=FakeChatClient())
         dialogo.responder = lambda texto, **kwargs: {
             "sucesso": True,
             "estado": "resposta_gerada",
