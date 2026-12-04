@@ -109,6 +109,32 @@ class TesteContextoInvestigacaoPersistido(unittest.TestCase):
         self.assertIn('"persistencia_ativa":true', system_prompt)
         self.assertNotIn(str(caminho), system_prompt)
 
+    def test_core_nao_afirma_persistencia_quando_a_memoria_esta_degradada(self) -> None:
+        caminho_corrompido = Path(self.tempdir.name) / "conversa-corrompida.json"
+        conteudo_original = '{"versao":'
+        caminho_corrompido.write_text(conteudo_original, encoding="utf-8")
+        memoria_conversacional = MemoriaConversacionalNixal(caminho=caminho_corrompido)
+        cliente = FakeChatClient()
+        dialogo = DialogoQwenNixal(modelo="fixture-model", cliente=cliente)
+        nucleo = self.criar_nucleo(
+            dialogo=dialogo,
+            memoria_conversacional=memoria_conversacional,
+        )
+
+        resposta = nucleo.processar(
+            nucleo.interface.criar_entrada(
+                "Você lembra o que conversamos na conversa anterior?",
+                sessao="sessao-atual",
+            )
+        )
+
+        estado = resposta["valor"]["memoria_conversacional_estado"]
+        memoria_anterior = resposta["valor"]["memoria_conversacional_anterior"]
+        self.assertEqual(estado["estado"], "memoria_degradada")
+        self.assertIs(estado["sucesso"], False)
+        self.assertFalse(memoria_anterior["persistido"])
+        self.assertEqual(caminho_corrompido.read_text(encoding="utf-8"), conteudo_original)
+
     def test_ciclo_helper_retorna_copia_e_rejeita_registro_invalido(self) -> None:
         ciclo = sample_cycle()
         resultado = self.contexto._ciclo({"id": "registro-teste", "ciclo": ciclo})
