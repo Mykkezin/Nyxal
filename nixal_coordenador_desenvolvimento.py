@@ -319,87 +319,34 @@ class CoordenadorDesenvolvimentoNixal:
     def executar_testes_alterados(
         self,
     ) -> dict:
-        testes = (
-            self.testes_python_ultimo_commit()
-        )
-
-        resultados = []
-
+        """Recusa executar testes da branch diretamente no host confiável."""
+        testes = self.testes_python_ultimo_commit()
         if not testes:
             return {
                 "estado": "nenhum_teste_alterado",
                 "testes_python": [],
                 "sucesso": True,
+                "execucao_local": False,
             }
 
-        if not self.python.exists():
-            return {
-                "estado": (
-                    "python_virtualenv_nao_encontrado"
-                ),
-                "testes_python": [],
-                "sucesso": False,
-            }
-
-        for teste in testes:
-            try:
-                resultado = subprocess.run(
-                    [
-                        str(self.python),
-                        teste,
-                    ],
-                    cwd=self.repositorio,
-                    text=True,
-                    capture_output=True,
-                    check=False,
-                    timeout=120,
-                )
-
-                resultados.append(
-                    {
-                        "arquivo": teste,
-                        "sucesso": (
-                            resultado.returncode == 0
-                        ),
-                        "codigo_saida": (
-                            resultado.returncode
-                        ),
-                        "saida": (
-                            resultado.stdout.strip()
-                        ),
-                        "erro": (
-                            resultado.stderr.strip()
-                        ),
-                    }
-                )
-
-            except subprocess.TimeoutExpired as erro:
-                resultados.append(
-                    {
-                        "arquivo": teste,
-                        "sucesso": False,
-                        "codigo_saida": None,
-                        "saida": (
-                            erro.stdout.strip()
-                            if isinstance(
-                                erro.stdout,
-                                str,
-                            )
-                            else ""
-                        ),
-                        "erro": (
-                            "timeout de 120 segundos"
-                        ),
-                    }
-                )
-
+        # Os testes pertencem ao commit avaliado e são código não confiável.
+        # Não os execute com os privilégios, credenciais ou filesystem do
+        # usuário da Nyxal. A execução deve ocorrer em runner isolado de CI.
         return {
-            "estado": "testes_concluidos",
-            "testes_python": resultados,
-            "sucesso": all(
-                item["sucesso"]
-                for item in resultados
-            ),
+            "estado": "execucao_local_bloqueada",
+            "testes_python": [
+                {
+                    "arquivo": teste,
+                    "sucesso": False,
+                    "codigo_saida": None,
+                    "saida": "",
+                    "erro": "Teste não executado localmente: requer runner isolado.",
+                }
+                for teste in testes
+            ],
+            "sucesso": False,
+            "execucao_local": False,
+            "requer_runner_isolado": True,
         }
 
     # ==========================================================
