@@ -200,6 +200,11 @@ class DiarioAprovacaoDefesa:
             elif tipo == "aprovacao_revogada":
                 if aprovacao_id in aprovacoes:
                     aprovacoes[aprovacao_id]["estado"] = "revogada"
+            elif tipo == "aprovacao_recusada" and registro.get("motivo") == "expirada":
+                if aprovacao_id in aprovacoes:
+                    # Expiração é terminal e persistente: um ajuste do relógio
+                    # para trás não pode reativar uma aprovação já expirada.
+                    aprovacoes[aprovacao_id]["estado"] = "expirada"
         else:
             self._ultimo_hash = anterior
         if self._corrompido:
