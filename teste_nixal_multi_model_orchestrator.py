@@ -93,6 +93,22 @@ class TestNyxalMultiModelOrchestrator(unittest.TestCase):
         self.assertEqual(result.results[0].error, "RuntimeError")
         self.assertNotIn("secret or prompt content", str(result.as_dict()))
 
+    def test_expected_synthesis_errors_are_suppressed_without_leaking_details(self):
+        def fail_synthesis(_task, _evidence):
+            raise RuntimeError("private local synthesis detail")
+
+        result = self.hub.run(
+            "task",
+            mode="select_one",
+            selected_provider="openai",
+            providers={"openai": lambda _: "provider output"},
+            synthesize=fail_synthesis,
+        )
+
+        self.assertEqual(result.status, "completed")
+        self.assertIsNone(result.synthesis)
+        self.assertNotIn("private local synthesis detail", str(result.as_dict()))
+
 
 if __name__ == "__main__":
     unittest.main()

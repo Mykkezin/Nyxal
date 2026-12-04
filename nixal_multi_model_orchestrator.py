@@ -202,7 +202,9 @@ class NyxalMultiModelOrchestrator:
         try:
             value = synthesizer(task, dict(evidence))
             return value.strip()[:30000] if isinstance(value, str) and value.strip() else None
-        except Exception:
+        except (OSError, RuntimeError, TypeError, ValueError):
+            # Expected local synthesizer failures are fail-soft; unexpected
+            # programming errors remain visible to the caller.
             return None
 
     @staticmethod
