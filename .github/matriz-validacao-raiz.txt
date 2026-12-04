@@ -105,3 +105,4 @@ testes/teste_nyxal_preflight_fase1.py
 teste_api_barreira_vps.py
 teste_nixal_vps.py
 teste_nixal_vps_storage_setup.py
+teste_api_security_auth.py
