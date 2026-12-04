@@ -432,7 +432,7 @@ class VpsNyxOS:
         return seed
 
     @staticmethod
-    def _recursos_disponiveis() -> tuple[int, int]:
+    def recursos_disponiveis() -> tuple[int, int]:
         """Calcula RAM e CPUs efetivos nas hierarquias cgroup do processo.
 
         Memória e CPU são resolvidas independentemente: hosts híbridos podem
@@ -446,8 +446,8 @@ class VpsNyxOS:
                 return path.read_text(encoding="ascii").strip()
             except FileNotFoundError:
                 return None
-            except (OSError, UnicodeError) as erro:
-                raise RuntimeError("recursos_vps_indisponiveis") from erro
+            except (OSError, UnicodeError) as falha_leitura:
+                raise RuntimeError("recursos_vps_indisponiveis") from falha_leitura
 
         def decodificar_mount_path(value: str) -> str:
             # Apenas campos de mountinfo usam escapes octais. /proc/self/cgroup
@@ -725,7 +725,7 @@ class VpsNyxOS:
             raise ValueError("image_path_obrigatorio")
         # Rejeita bool, float e strings numéricas: conversões implícitas aqui
         # escondem payloads inválidos e podem ampliar recursos sem intenção.
-        max_memoria_mb, max_vcpus = self._recursos_disponiveis()
+        max_memoria_mb, max_vcpus = self.recursos_disponiveis()
         if (
             isinstance(memory_mb, bool)
             or not isinstance(memory_mb, int)

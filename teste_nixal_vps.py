@@ -81,13 +81,13 @@ def _detectar_recursos_com_fixture(
         patch.object(Path, "read_text", autospec=True, side_effect=leitura_fixture),
         patch("nixal_vps.os.sched_getaffinity", return_value=afinidade),
     ):
-        return VpsNyxOS._recursos_disponiveis()
+        return VpsNyxOS.recursos_disponiveis()
 
 
 class VpsNyxOSTest(unittest.TestCase):
     def setUp(self) -> None:
         self._recursos_patch = patch.object(
-            VpsNyxOS, "_recursos_disponiveis", return_value=(32768, 16)
+            VpsNyxOS, "recursos_disponiveis", return_value=(32768, 16)
         )
         self._recursos_patch.start()
         self.addCleanup(self._recursos_patch.stop)
@@ -440,11 +440,11 @@ class VpsNyxOSTest(unittest.TestCase):
             finally:
                 self._recursos_patch.start()
 
-    def test_recursos_disponiveis_retorna_limites_validos(self) -> None:
+    def testrecursos_disponiveis_retorna_limites_validos(self) -> None:
         # Este teste avalia o detector real; os demais usam recursos mockados.
         self._recursos_patch.stop()
         try:
-            memoria, cpus = VpsNyxOS._recursos_disponiveis()
+            memoria, cpus = VpsNyxOS.recursos_disponiveis()
         finally:
             self._recursos_patch.start()
         self.assertGreaterEqual(memoria, 0)
