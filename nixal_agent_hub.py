@@ -254,7 +254,7 @@ class NyxalAgentHub:
             "sucesso": True,
             "estado": "agente_local",
             "origem": "nyxal_agent_hub",
-            "modo_conversa": "provedor_configuravel",
+            "modo_conversa": "somente_nyxal_local",
             "provedor_solicitado": requested,
             "provedor_resolvido": active,
             "ultimo_provedor": self._last_provider,
