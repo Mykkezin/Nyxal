@@ -322,11 +322,16 @@ class CoordenadorDesenvolvimentoNixal:
         """Recusa executar testes da branch diretamente no host confiável."""
         testes = self.testes_python_ultimo_commit()
         if not testes:
+            # Ausência de testes alterados não é evidência de validação.
+            # O ciclo deve aguardar uma suíte externa/isolada, em vez de
+            # transformar zero execuções em aprovação automática.
             return {
-                "estado": "nenhum_teste_alterado",
+                "estado": "validacao_sem_testes",
                 "testes_python": [],
-                "sucesso": True,
+                "sucesso": False,
                 "execucao_local": False,
+                "requer_runner_isolado": True,
+                "motivo": "Nenhum teste foi alterado; a validação externa continua obrigatória.",
             }
 
         # Os testes pertencem ao commit avaliado e são código não confiável.
