@@ -107,7 +107,7 @@ class VpsNyxOSTest(unittest.TestCase):
             raiz = Path(diretorio)
             storage = raiz / "storage"
             storage.mkdir()
-            imagem = raiz / "base.img"
+            imagem = storage / "base.img"
             imagem.write_bytes(b"fixture image")
             comandos: list[list[str]] = []
 
@@ -222,7 +222,7 @@ class VpsNyxOSTest(unittest.TestCase):
             raiz = Path(diretorio)
             storage = raiz / "storage"
             storage.mkdir()
-            imagem = raiz / "base.img"
+            imagem = storage / "base.img"
             imagem.write_bytes(b"fixture image")
             casos = (
                 {"memory_mb": True},
@@ -369,7 +369,7 @@ class VpsNyxOSTest(unittest.TestCase):
             raiz = Path(diretorio)
             storage = raiz / "storage"
             storage.mkdir()
-            imagem = raiz / "base.img"
+            imagem = storage / "base.img"
             imagem.write_bytes(b"fixture image")
             disco = storage / "vps-teste.qcow2"
             destino = storage / "destino-ausente.qcow2"
