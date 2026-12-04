@@ -7,6 +7,7 @@ ACL, arquivo operacional do host ou serviço real é criado/modificado.
 from __future__ import annotations
 
 import hashlib
+import shlex
 import io
 import os
 import subprocess
@@ -143,19 +144,31 @@ class TesteDeltaMVP0(unittest.TestCase):
         self.assertIn("Falha de pré-validação", self.stderr)
         self.assertIn("a chamada ao provisionador não foi iniciada", self.stderr)
 
-    def test_falha_durante_provisionamento_orienta_diagnostico_antes_de_repetir(self) -> None:
+    def test_falha_durante_provisionamento_preserva_nome_e_storage_no_diagnostico(self) -> None:
+        custom_storage = self.pasta / "storage delta com espaço"
+        custom_storage.mkdir()
         self.vps_instance.provisionar.side_effect = RuntimeError(
             "dominio_presente_ou_indeterminado_artefatos_preservados"
         )
-        resultado, input_mock, vps_class = self.executar_main(answer="s")
+        resultado, input_mock, vps_class = self.executar_main(
+            answer="s",
+            args_extra=("--name", "delta-teste", "--storage", str(custom_storage)),
+        )
 
         self.assertEqual(resultado, 2)
         input_mock.assert_called_once()
         vps_class.assert_called_once_with()
         self.vps_instance.provisionar.assert_called_once()
-        self.assertIn("domínio pode ter sido registrado parcialmente", self.stderr)
-        self.assertIn("diagnosticar_vm_mvp0.sh", self.stderr)
-        self.assertNotIn("pré-validação; a chamada ao provisionador não foi iniciada", self.stderr)
+        self.assertIn("VM: delta-teste", self.stderr)
+        self.assertIn(f"storage: {custom_storage.resolve()}", self.stderr)
+        self.assertIn("NYXOS_DELTA_VM_NAME=delta-teste", self.stderr)
+        self.assertIn(
+            f"NYXOS_DELTA_VM_STORAGE={shlex.quote(str(custom_storage.resolve()))}",
+            self.stderr,
+        )
+        self.assertIn("bash deploy/delta/diagnosticar_vm_mvp0.sh", self.stderr)
+        self.assertIn("Não remova discos ou seeds", self.stderr)
+        self.assertNotIn("Falha de pré-validação", self.stderr)
 
     def test_confirmacao_explicita_chama_apenas_provisionador_existente(self) -> None:
         staged_path: Path | None = None
