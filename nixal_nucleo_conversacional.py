@@ -808,7 +808,6 @@ class NucleoConversacionalNixal:
         return resumidos
 
     @staticmethod
-    @staticmethod
     def _nome_ferramenta_publico(valor: Any) -> str:
         """Permite apenas um identificador curto; nunca publica argumentos ou resultados."""
         if isinstance(valor, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", valor):
@@ -884,6 +883,7 @@ class NucleoConversacionalNixal:
             "argumentos_e_resultados_omitidos": True,
         }
 
+    @staticmethod
     def _resumir_coordenacao_especialistas(
         valor: Any,
     ) -> dict[str, Any] | None:
