@@ -224,7 +224,8 @@ class MemoriaConversacionalNixal:
                 papel = mensagem.get("papel")
                 texto = mensagem.get("texto")
                 if (
-                    papel not in {"user", "assistant"}
+                    not isinstance(papel, str)
+                    or papel not in {"user", "assistant"}
                     or not isinstance(texto, str)
                     or not texto.strip()
                     or len(texto) > self.MAX_CARACTERES_MENSAGEM
