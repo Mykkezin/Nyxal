@@ -187,6 +187,7 @@ jobs:
           import json
           import os
           import pathlib
+          import resource
           import subprocess
           import time
 
@@ -216,6 +217,16 @@ jobs:
           }
 
           (lab_root / "home").mkdir(parents=True, exist_ok=True)
+
+          def limitar_saida_do_cliente_docker() -> None:
+              # stdout/stderr do candidato passam pelo cliente Docker no host.
+              # Limitar cada arquivo impede exaustão de disco por spam de logs.
+              limite_logs = 16 * 1024 * 1024
+              resource.setrlimit(
+                  resource.RLIMIT_FSIZE,
+                  (limite_logs, limite_logs),
+              )
+              resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
           started = time.monotonic()
           return_code = None
@@ -261,6 +272,7 @@ jobs:
                       stdout=stdout,
                       stderr=stderr,
                       env=safe_env,
+                      preexec_fn=limitar_saida_do_cliente_docker,
                   )
 
                   try:
