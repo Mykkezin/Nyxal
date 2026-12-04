@@ -252,6 +252,26 @@ class VpsNyxOSTest(unittest.TestCase):
                     run.assert_not_called()
             self.assertEqual(list(storage.iterdir()), [imagem])
 
+    def test_provisionamento_rejeita_imagem_symlink_para_fora_do_storage(self) -> None:
+        with tempfile.TemporaryDirectory() as diretorio:
+            raiz = Path(diretorio)
+            storage = raiz / "storage"
+            storage.mkdir()
+            imagem_externa = raiz / "base.img"
+            imagem_externa.write_bytes(b"fixture image")
+            imagem_link = storage / "base-link.img"
+            imagem_link.symlink_to(imagem_externa)
+            with patch.object(VpsNyxOS, "STORAGE", storage):
+                vps = VpsNyxOS()
+                with patch.object(vps, "_tool") as tool:
+                    with self.assertRaisesRegex(ValueError, "imagem_vps_link_simbolico"):
+                        vps.provisionar(
+                            nome="vps-teste",
+                            image_path=str(imagem_link),
+                            ssh_public_key=_ed25519_fixture(),
+                        )
+                    tool.assert_not_called()
+
     def test_provisionamento_rejeita_imagem_fora_do_storage(self) -> None:
         with tempfile.TemporaryDirectory() as diretorio:
             raiz = Path(diretorio)
@@ -269,6 +289,13 @@ class VpsNyxOSTest(unittest.TestCase):
                             ssh_public_key=_ed25519_fixture(),
                         )
                     tool.assert_not_called()
+
+    def test_recursos_disponiveis_retorna_limites_positivos(self) -> None:
+        memoria, cpus = VpsNyxOS._recursos_disponiveis()
+        self.assertGreaterEqual(memoria, 0)
+        self.assertGreaterEqual(cpus, 1)
+        self.assertLessEqual(memoria, 32768)
+        self.assertLessEqual(cpus, 16)
 
     def test_contexto(self) -> None:
         contexto = VpsNyxOS().contexto()
