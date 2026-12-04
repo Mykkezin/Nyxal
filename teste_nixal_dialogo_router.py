@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regressions for routing the primary chat through configured model providers."""
+"""Regressions for routing the primary chat through the local Qwen responder."""
 from __future__ import annotations
 
 import os
@@ -118,28 +118,25 @@ class TestNyxalPrimaryDialogueRouter(unittest.TestCase):
         self.assertIn("Playbook da habilidade versionado no projeto", system_prompt)
         hub.responder.assert_not_called()
 
-    def test_hub_passes_external_history_and_voice_style_to_provider(self):
+
+    def test_hub_blocks_external_provider_with_history_and_voice_style(self):
         hub = NyxalAgentHub()
         history = [
             {"role": "user", "content": "Mensagem antiga"},
             {"role": "assistant", "content": "Resposta antiga"},
         ]
-        with patch.object(hub, "_system_prompt_base", return_value="Prompt base da Nyxal"):
-            with patch.object(hub, "_letta_memory_context", return_value=""):
-                with patch("nixal_agent_hub.ask_responses_api", return_value="Resposta atual") as ask:
-                    result = hub._responder_provedor(
-                        "Mensagem atual",
-                        "openai",
-                        "sessao-privada",
-                        None,
-                        historico_externo=history,
-                        prompt_sistema_extra="Converse com naturalidade em português.",
-                    )
-        self.assertEqual(result["resposta"], "Resposta atual")
-        args = ask.call_args.args
-        self.assertEqual(args[0:2], ("openai", "Mensagem atual"))
-        self.assertIn("Converse com naturalidade", args[2])
-        self.assertEqual(args[3], history)
+        with self.assertRaisesRegex(
+            RuntimeError, "Provedores externos estão desabilitados"
+        ):
+            hub._responder_provedor(
+                "Mensagem atual",
+                "openai",
+                "sessao-privada",
+                None,
+                historico_externo=history,
+                prompt_sistema_extra="Converse com naturalidade em português.",
+            )
+        self.assertEqual(hub._historico("sessao-privada"), [])
 
     def test_primary_api_injects_router_and_core_passes_session(self):
         root = Path(__file__).resolve().parent
