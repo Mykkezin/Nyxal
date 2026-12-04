@@ -233,6 +233,7 @@ jobs:
           timed_out = False
           runner_error = None
           container_name = None
+          process = None
 
           try:
               with stdout_path.open("w", encoding="utf-8") as stdout, stderr_path.open(
@@ -305,6 +306,20 @@ jobs:
                           timeout=10,
                           check=False,
                       )
+                  except Exception:
+                      pass
+              if process is not None:
+                  try:
+                      process.wait(timeout=5)
+                  except subprocess.TimeoutExpired:
+                      try:
+                          process.kill()
+                      except Exception:
+                          pass
+                      try:
+                          process.wait(timeout=5)
+                      except Exception:
+                          pass
                   except Exception:
                       pass
 

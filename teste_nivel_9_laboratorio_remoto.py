@@ -126,6 +126,8 @@ def main() -> int:
     assert "16 * 1024 * 1024" in workflow
     assert "finally:" in workflow
     assert '"docker", "rm", "--force", container_name' in workflow
+    assert "process.wait(timeout=5)" in workflow
+    assert "process.kill()" in workflow
 
     invalido = (
         laboratorio.extrair_resultado_dos_logs(
