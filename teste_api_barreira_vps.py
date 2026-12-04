@@ -40,6 +40,7 @@ class TesteBarreiraVpsIrreversivel(unittest.TestCase):
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.host, self.port = self.server.server_address
+        api.API_TOKEN = "segredo-de-teste"
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
@@ -51,14 +52,20 @@ class TesteBarreiraVpsIrreversivel(unittest.TestCase):
 
         self.addCleanup(restaurar)
 
-    def pos(self, corpo: dict, *, token: str | None = None) -> tuple[int, dict]:
+    def pos(
+        self,
+        corpo: dict,
+        *,
+        token: str | None = None,
+        path: str = "/api/vps/action",
+    ) -> tuple[int, dict]:
         bruto = json.dumps(corpo).encode("utf-8")
         cabecalhos = {"Content-Type": "application/json", "Content-Length": str(len(bruto))}
         if token is not None:
             cabecalhos["Authorization"] = f"Bearer {token}"
         conexao = http.client.HTTPConnection(self.host, self.port, timeout=3)
         try:
-            conexao.request("POST", "/api/vps/action", body=bruto, headers=cabecalhos)
+            conexao.request("POST", path, body=bruto, headers=cabecalhos)
             resposta = conexao.getresponse()
             texto = resposta.read().decode("utf-8", errors="replace")
             try:
@@ -102,7 +109,7 @@ class TesteBarreiraVpsIrreversivel(unittest.TestCase):
                 "nome": "delta",
                 "image_path": "/tmp/base.img",
                 "ssh_public_key": "ssh-ed25519 chave",
-            })
+            }, path="/api/vps/provisionar")
         self.assertEqual(status, 401)
         self.assertEqual(corpo.get("estado"), "nao_autorizado")
         provisionar.assert_not_called()
@@ -116,7 +123,7 @@ class TesteBarreiraVpsIrreversivel(unittest.TestCase):
                 "nome": "delta",
                 "image_path": "/tmp/base.img",
                 "ssh_public_key": "ssh-ed25519 chave",
-            }, token="segredo-de-teste")
+            }, token="segredo-de-teste", path="/api/vps/provisionar")
         self.assertEqual(status, 200)
         self.assertEqual(corpo.get("estado"), "vps_criada")
         provisionar.assert_called_once()
