@@ -199,15 +199,27 @@ class TestNyxalPrimaryDialogueRouter(unittest.TestCase):
         hub = Mock()
         dialog = DialogoQwenNixal(cliente=client)
         dialog.agent_hub = hub
+        environment = {
+            "NYXAL_AGENT_PROVIDER": "auto",
+            "NYXAL_OPENAI_API_KEY": "test-openai-key",
+            "NYXAL_OPENAI_MODEL": "test-model",
+            "NYXAL_GROK_API_KEY": "test-grok-key",
+            "NYXAL_GROK_MODEL": "test-model",
+        }
 
-        with patch.dict(os.environ, {"NYXAL_AGENT_PROVIDER": "auto"}, clear=True):
-            answer = dialog.responder("Continue.", sessao="sessao-local", provedor="gemini")
-
-        self.assertTrue(answer["sucesso"])
-        self.assertEqual(answer["origem"], DialogoQwenNixal.FONTE)
-        self.assertEqual(answer["resposta"], "Resposta local Qwen.")
-        self.assertEqual(len(client.calls), 1)
-        hub.responder.assert_not_called()
+        with patch.dict(os.environ, environment, clear=True):
+            for provider in ("gemini", "openai", "grok"):
+                with self.subTest(provider=provider):
+                    answer = dialog.responder(
+                        "Continue.",
+                        sessao="sessao-local",
+                        provedor=provider,
+                    )
+                    self.assertTrue(answer["sucesso"])
+                    self.assertEqual(answer["origem"], DialogoQwenNixal.FONTE)
+                    self.assertEqual(answer["resposta"], "Resposta local Qwen.")
+            self.assertEqual(len(client.calls), 3)
+            hub.responder.assert_not_called()
 
 if __name__ == "__main__":
     unittest.main()

@@ -342,20 +342,10 @@ class TesteContextoInvestigacaoPersistido(unittest.TestCase):
         )
         self.assertFalse(dialogo._ferramentas_operacionais_registradas)
 
-    def test_core_encaminha_provedor_explicito_e_preserva_historico_canonico(self) -> None:
+    def test_core_ignora_provedor_remoto_e_preserva_historico_canonico(self) -> None:
         cliente = FakeChatClient()
         dialogo = DialogoQwenNixal(modelo="fixture-model", cliente=cliente)
         hub = Mock()
-        resposta_remota = (
-            "Encontrei uma investigação anterior; ela é contexto histórico, "
-            "não confirmação do estado atual."
-        )
-        hub.responder.return_value = {
-            "sucesso": True,
-            "resposta": resposta_remota,
-            "modelo": "modelo-remoto-teste",
-            "provedor": "openai",
-        }
         dialogo.agent_hub = hub
         memoria_conversacional = MemoriaConversacionalNixal()
         nucleo = self.criar_nucleo(
@@ -369,6 +359,10 @@ class TesteContextoInvestigacaoPersistido(unittest.TestCase):
         primeira_mensagem = (
             "Onde paramos na investigação do runner privado do GitHub Actions?"
         )
+        resposta_local = (
+            "Encontrei uma investigação anterior; ela é contexto histórico, "
+            "não confirmação do estado atual."
+        )
 
         entrada = nucleo.interface.criar_entrada(
             primeira_mensagem, sessao=sessao
@@ -380,14 +374,9 @@ class TesteContextoInvestigacaoPersistido(unittest.TestCase):
         primeira = nucleo.processar(entrada)
 
         self.assertEqual(primeira["valor"]["modo"], "resposta_conversacional")
-        self.assertEqual(primeira["resposta"], resposta_remota)
-        self.assertEqual(hub.responder.call_count, 1)
-        primeira_chamada = hub.responder.call_args_list[0]
-        self.assertEqual(primeira_chamada.kwargs["provedor"], "openai")
-        self.assertEqual(primeira_chamada.kwargs["sessao"], sessao)
-        self.assertEqual(primeira_chamada.kwargs["contexto_sistema"], contexto_sistema)
-        self.assertEqual(primeira_chamada.kwargs["historico_externo"], [])
-        self.assertEqual(cliente.calls, [])
+        self.assertEqual(primeira["resposta"], resposta_local)
+        self.assertEqual(len(cliente.calls), 1)
+        hub.responder.assert_not_called()
 
         segunda_mensagem = "E qual é o próximo passo?"
         segunda_entrada = nucleo.interface.criar_entrada(
@@ -400,18 +389,9 @@ class TesteContextoInvestigacaoPersistido(unittest.TestCase):
         segunda = nucleo.processar(segunda_entrada)
 
         self.assertEqual(segunda["valor"]["modo"], "resposta_conversacional")
-        self.assertEqual(segunda["resposta"], resposta_remota)
-        self.assertEqual(hub.responder.call_count, 2)
-        segunda_chamada = hub.responder.call_args_list[1]
-        self.assertEqual(
-            segunda_chamada.kwargs["historico_externo"],
-            [
-                {"role": "user", "content": primeira_mensagem},
-                {"role": "assistant", "content": resposta_remota},
-            ],
-        )
-        self.assertEqual(segunda_chamada.kwargs["provedor"], "openai")
-        self.assertEqual(cliente.calls, [])
+        self.assertEqual(segunda["resposta"], resposta_local)
+        self.assertEqual(len(cliente.calls), 2)
+        hub.responder.assert_not_called()
 
         historico_canonico = memoria_conversacional.obter(sessao)["mensagens"]
         self.assertEqual(
@@ -419,8 +399,13 @@ class TesteContextoInvestigacaoPersistido(unittest.TestCase):
             ["user", "assistant", "user", "assistant"],
         )
         self.assertEqual(
-            [item["texto"] for item in historico_canonico][-2:],
-            [segunda_mensagem, resposta_remota],
+            [item["texto"] for item in historico_canonico],
+            [
+                primeira_mensagem,
+                resposta_local,
+                segunda_mensagem,
+                resposta_local,
+            ],
         )
 
     def test_core_recupera_conversa_anterior_apenas_em_pedido_explicito(self) -> None:
