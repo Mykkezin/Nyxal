@@ -8,6 +8,7 @@ import os
 import stat
 import tempfile
 import unittest
+from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -221,6 +222,44 @@ class TestAuditoriaDefesaDuravel(unittest.TestCase):
         resultado = self.auditoria.registrar(evento())
         self.assertFalse(resultado["sucesso"])
         self.assertEqual(destino.read_bytes(), sentinel)
+
+    def test_troca_de_diretorio_pai_por_symlink_na_abertura_nao_escapa(self) -> None:
+        self.caminho.parent.mkdir(mode=0o700)
+        diretorio_externo = self.root / "externo"
+        diretorio_externo.mkdir(mode=0o700)
+        diretorio_original = self.caminho.parent
+        diretorio_movido = self.root / "private-original"
+        abrir_real = os.open
+        trocou_diretorio = False
+
+        def abrir_com_troca(caminho, flags, modo=0o777, *, dir_fd=None):
+            nonlocal trocou_diretorio
+            alvo_arquivo = (
+                caminho == self.caminho.name
+                and dir_fd is not None
+                and bool(flags & os.O_CREAT)
+            ) or (
+                dir_fd is None
+                and Path(os.fspath(caminho)) == self.caminho
+                and bool(flags & os.O_CREAT)
+            )
+            if alvo_arquivo and not trocou_diretorio:
+                os.rename(diretorio_original, diretorio_movido)
+                diretorio_original.symlink_to(
+                    diretorio_externo,
+                    target_is_directory=True,
+                )
+                trocou_diretorio = True
+            return abrir_real(caminho, flags, modo, dir_fd=dir_fd)
+
+        with patch("nixal_auditoria_defesa.os.open", side_effect=abrir_com_troca):
+            resultado = self.auditoria.registrar(evento())
+
+        self.assertTrue(trocou_diretorio)
+        self.assertTrue(resultado["sucesso"], resultado)
+        self.assertTrue((diretorio_movido / self.caminho.name).is_file())
+        self.assertFalse((diretorio_externo / self.caminho.name).exists())
+        self.assertTrue(diretorio_original.is_symlink())
 
     def test_limite_de_registros_recusa_sem_descartar_evidencia(self) -> None:
         limitada = RegistroAuditoriaDefesaNixOS(

@@ -109,50 +109,101 @@ class RegistroAuditoriaDefesaNixOS:
         base = Path(configurado).expanduser() if configurado else Path.home() / ".local" / "state"
         return cls(base / "nyxal" / "defesa-auditoria" / "eventos.jsonl")
 
-    def _validar_pasta(self, *, criar: bool) -> None:
-        pasta = self.caminho.parent
-        if criar:
-            pasta.mkdir(parents=True, exist_ok=True, mode=0o700)
+    def _abrir_diretorio_pai(self, *, criar: bool) -> int:
+        """Abre cada componente por dirfd + O_NOFOLLOW para impedir troca de caminho."""
+        if not getattr(os, "O_NOFOLLOW", 0) or not getattr(os, "O_DIRECTORY", 0):
+            raise OSError("abertura_segura_de_diretorio_indisponivel")
+        flags_dir = (
+            os.O_RDONLY
+            | os.O_DIRECTORY
+            | os.O_NOFOLLOW
+            | getattr(os, "O_CLOEXEC", 0)
+        )
+        atual_fd = os.open(os.sep, flags_dir)
+        componentes = self.caminho.parent.parts[1:]
+        try:
+            if not componentes:
+                info = os.fstat(atual_fd)
+                if (
+                    info.st_uid != os.geteuid()
+                    or stat.S_IMODE(info.st_mode) & 0o077
+                ):
+                    raise PermissionError("diretorio_auditoria_nao_privado")
 
-        # Não aceite caminhos cujo trajeto atravesse symlinks; isso evita
-        # redirecionar o registro privado para outra localização.
-        componentes = [pasta, *pasta.parents]
-        for componente in componentes:
-            if componente.is_symlink():
-                raise OSError("diretorio_simbolico_bloqueado")
+            for indice, componente in enumerate(componentes):
+                try:
+                    proximo_fd = os.open(
+                        componente, flags_dir, dir_fd=atual_fd
+                    )
+                except FileNotFoundError:
+                    if not criar:
+                        raise
+                    try:
+                        os.mkdir(componente, mode=0o700, dir_fd=atual_fd)
+                    except FileExistsError:
+                        pass
+                    proximo_fd = os.open(
+                        componente, flags_dir, dir_fd=atual_fd
+                    )
 
-        if not pasta.exists():
-            raise FileNotFoundError("diretorio_auditoria_ausente")
-        info = pasta.stat()
-        if not stat.S_ISDIR(info.st_mode):
-            raise OSError("diretorio_auditoria_invalido")
-        if info.st_uid != os.geteuid():
-            raise PermissionError("proprietario_diretorio_invalido")
-        if stat.S_IMODE(info.st_mode) & 0o077:
-            raise PermissionError("permissoes_diretorio_nao_privadas")
+                try:
+                    info = os.fstat(proximo_fd)
+                    if not stat.S_ISDIR(info.st_mode):
+                        raise OSError("componente_de_auditoria_nao_e_diretorio")
+                    if indice == len(componentes) - 1 and (
+                        info.st_uid != os.geteuid()
+                        or stat.S_IMODE(info.st_mode) & 0o077
+                    ):
+                        raise PermissionError("diretorio_auditoria_nao_privado")
+                except Exception:
+                    os.close(proximo_fd)
+                    raise
+
+                os.close(atual_fd)
+                atual_fd = proximo_fd
+
+            resultado_fd = atual_fd
+            atual_fd = -1
+            return resultado_fd
+        finally:
+            if atual_fd >= 0:
+                os.close(atual_fd)
 
     def _abrir(self, *, escrita: bool, criar: bool = False) -> int:
-        self._validar_pasta(criar=criar)
-        flags = os.O_RDWR if escrita else os.O_RDONLY
-        flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
-        if not getattr(os, "O_NOFOLLOW", 0):
-            raise OSError("O_NOFOLLOW_indisponivel")
-        if criar:
-            flags |= os.O_CREAT | os.O_APPEND
-        fd = os.open(self.caminho, flags, 0o600)
+        diretorio_fd = self._abrir_diretorio_pai(criar=criar)
+        fd: int | None = None
         try:
+            flags = (
+                (os.O_RDWR if escrita else os.O_RDONLY)
+                | os.O_NOFOLLOW
+                | os.O_NONBLOCK
+                | getattr(os, "O_CLOEXEC", 0)
+            )
+            if criar:
+                flags |= os.O_CREAT | os.O_APPEND
+            fd = os.open(
+                self.caminho.name,
+                flags,
+                0o600,
+                dir_fd=diretorio_fd,
+            )
             info = os.fstat(fd)
             if not stat.S_ISREG(info.st_mode):
                 raise OSError("arquivo_auditoria_nao_regular")
             if info.st_uid != os.geteuid():
                 raise PermissionError("proprietario_arquivo_invalido")
+            if info.st_nlink != 1:
+                raise PermissionError("arquivo_auditoria_com_multiplos_links")
             if stat.S_IMODE(info.st_mode) & 0o077:
                 raise PermissionError("permissoes_arquivo_nao_privadas")
             fcntl.flock(fd, fcntl.LOCK_EX if escrita else fcntl.LOCK_SH)
             return fd
         except Exception:
-            os.close(fd)
+            if fd is not None:
+                os.close(fd)
             raise
+        finally:
+            os.close(diretorio_fd)
 
     def _ler_fd(self, fd: int) -> tuple[list[dict[str, Any]], int]:
         info = os.fstat(fd)
@@ -381,7 +432,6 @@ class RegistroAuditoriaDefesaNixOS:
 
     def _snapshot(self) -> tuple[bool, str, list[dict[str, Any]], int]:
         try:
-            self._validar_pasta(criar=False)
             fd = self._abrir(escrita=False, criar=False)
         except FileNotFoundError:
             return True, "aguardando_primeiro_evento", [], 0
