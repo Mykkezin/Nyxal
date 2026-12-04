@@ -392,6 +392,12 @@ class VpsNyxOSTest(unittest.TestCase):
             leaf_cpu.mkdir(parents=True)
             (leaf_v2 / "memory.max").write_text(str(2048 * 1024 * 1024), encoding="ascii")
             (leaf_v2 / "memory.current").write_text(str(512 * 1024 * 1024), encoding="ascii")
+            # Em cgroup v1 os arquivos de quota existem em todos os níveis;
+            # a quota do ancestral é a restrição efetiva neste fixture.
+            (mount_cpu_v1 / "cpu.cfs_quota_us").write_text("-1", encoding="ascii")
+            (mount_cpu_v1 / "cpu.cfs_period_us").write_text("100000", encoding="ascii")
+            (leaf_cpu.parent / "cpu.cfs_quota_us").write_text("200000", encoding="ascii")
+            (leaf_cpu.parent / "cpu.cfs_period_us").write_text("100000", encoding="ascii")
             (leaf_cpu / "cpu.cfs_quota_us").write_text("300000", encoding="ascii")
             (leaf_cpu / "cpu.cfs_period_us").write_text("100000", encoding="ascii")
             mountinfo = (
