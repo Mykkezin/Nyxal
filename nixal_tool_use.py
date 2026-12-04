@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import stat
 import subprocess
 import tempfile
@@ -33,6 +34,9 @@ BASE_DIR = Path(__file__).resolve().parent
 HOME = Path.home()
 MAX_JSON_BYTES = 1_000_000
 MAX_AISWEB_BYTES = 2_000_000
+AISWEB_LIMITE_REQUISICOES_POR_MINUTO = 40
+AISWEB_JANELA_REQUISICOES_SEGUNDOS = 60
+AISWEB_ATRIBUICAO_FONTE = "Fonte: Departamento de Controle do Espaço Aéreo - DECEA"
 DEFAULT_USER_DATA_DIR = Path(
     os.environ.get("NYXAL_USER_DATA_DIR", str(HOME / ".local" / "share" / "nyxal"))
 ).expanduser()
@@ -249,6 +253,85 @@ def _aisweb_xml_para_obj(elemento: ET.Element, limite: int, profundidade: int = 
     return resultado
 
 
+def _reservar_limite_aisweb(
+    api_key: str,
+    *,
+    diretorio: str | Path | None = None,
+    agora: float | None = None,
+) -> tuple[bool | None, int]:
+    """Reserva atomicamente uma chamada por chave entre processos desta instalação.
+
+    O banco guarda somente o hash da chave e timestamps; não persiste credenciais.
+    None indica falha do controle e deve bloquear a chamada externa (fail-closed).
+    """
+    if not isinstance(api_key, str) or not api_key:
+        return None, 0
+    raiz = Path(diretorio) if diretorio is not None else DEFAULT_USER_DATA_DIR / "aisweb-rate-limit"
+    instante = time.time() if agora is None else float(agora)
+    identificador = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
+    try:
+        raiz.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if raiz.is_symlink() or not raiz.is_dir():
+            return None, 0
+        os.chmod(raiz, 0o700)
+        banco = raiz / "requisicoes.sqlite3"
+        if banco.is_symlink():
+            return None, 0
+        if not banco.exists():
+            try:
+                descritor = os.open(
+                    banco,
+                    os.O_CREAT | os.O_EXCL | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0),
+                    0o600,
+                )
+                os.close(descritor)
+            except FileExistsError:
+                pass
+        if banco.is_symlink() or not banco.is_file():
+            return None, 0
+        os.chmod(banco, 0o600)
+        conexao = sqlite3.connect(banco, timeout=10)
+        try:
+            conexao.execute("PRAGMA busy_timeout=10000")
+            conexao.execute(
+                "CREATE TABLE IF NOT EXISTS requisicoes_aisweb "
+                "(chave_hash TEXT NOT NULL, solicitado_em REAL NOT NULL)"
+            )
+            conexao.execute("BEGIN IMMEDIATE")
+            corte = instante - AISWEB_JANELA_REQUISICOES_SEGUNDOS
+            conexao.execute(
+                "DELETE FROM requisicoes_aisweb WHERE solicitado_em <= ?",
+                (corte,),
+            )
+            quantidade, mais_antiga = conexao.execute(
+                "SELECT COUNT(*), MIN(solicitado_em) FROM requisicoes_aisweb "
+                "WHERE chave_hash = ?",
+                (identificador,),
+            ).fetchone()
+            if quantidade >= AISWEB_LIMITE_REQUISICOES_POR_MINUTO:
+                conexao.commit()
+                aguardar = max(
+                    1,
+                    int(
+                        mais_antiga
+                        + AISWEB_JANELA_REQUISICOES_SEGUNDOS
+                        - instante
+                        + 0.999999
+                    ),
+                )
+                return False, aguardar
+            conexao.execute(
+                "INSERT INTO requisicoes_aisweb (chave_hash, solicitado_em) VALUES (?, ?)",
+                (identificador, instante),
+            )
+            conexao.commit()
+            return True, 0
+        finally:
+            conexao.close()
+    except (OSError, sqlite3.Error, TypeError, ValueError):
+        return None, 0
+
+
 def _aisweb_consultar(area: str, parametros: dict[str, str], limite: int = 20) -> dict[str, Any]:
     """Consulta a API oficial do AISWEB; credenciais nunca são devolvidas nem registradas aqui."""
     api_key = os.environ.get("NYXAL_AISWEB_API_KEY", "").strip()
@@ -270,6 +353,24 @@ def _aisweb_consultar(area: str, parametros: dict[str, str], limite: int = 20) -
     }
     if area not in permitidos or set(parametros) - permitidos[area]:
         return {"sucesso": False, "estado": "consulta_invalida", "motivo": "Área ou filtro não permitido."}
+    reservado, retry_after = _reservar_limite_aisweb(api_key)
+    if reservado is None:
+        return {
+            "sucesso": False,
+            "estado": "controle_limite_indisponivel",
+            "motivo": "A Nyxal bloqueou a consulta porque não conseguiu verificar a cota local do AISWEB.",
+            "limite_requisicoes_por_minuto": AISWEB_LIMITE_REQUISICOES_POR_MINUTO,
+            "atribuicao_fonte": AISWEB_ATRIBUICAO_FONTE,
+        }
+    if not reservado:
+        return {
+            "sucesso": False,
+            "estado": "limite_local_de_requisicoes",
+            "motivo": "A cota local de consultas AISWEB por chave foi atingida.",
+            "limite_requisicoes_por_minuto": AISWEB_LIMITE_REQUISICOES_POR_MINUTO,
+            "retry_after_segundos": retry_after,
+            "atribuicao_fonte": AISWEB_ATRIBUICAO_FONTE,
+        }
     params = {"apiKey": api_key, "apiPass": api_pass, "area": area}
     params.update({k: v for k, v in parametros.items() if isinstance(v, str) and v})
     url = "https://api.decea.mil.br/aisweb/?" + urlencode(params)
@@ -291,13 +392,28 @@ def _aisweb_consultar(area: str, parametros: dict[str, str], limite: int = 20) -
             "area": area,
             "dados": _aisweb_xml_para_obj(raiz, _limite(limite, 20, 1, 50)),
             "fonte": "https://ais.decea.mil.br/",
+            "atribuicao_fonte": AISWEB_ATRIBUICAO_FONTE,
             "limite_resultados_por_lista": _limite(limite, 20, 1, 50),
         }
     except HTTPError as exc:
+        if exc.code == 429:
+            valor_retry = exc.headers.get("Retry-After", "") if exc.headers else ""
+            retry_after = None
+            if isinstance(valor_retry, str) and valor_retry.isdigit():
+                retry_after = max(1, min(3600, int(valor_retry)))
+            return {
+                "sucesso": False,
+                "estado": "limite_de_requisicoes",
+                "status_http": 429,
+                "retry_after_segundos": retry_after,
+                "limite_requisicoes_por_minuto": AISWEB_LIMITE_REQUISICOES_POR_MINUTO,
+                "atribuicao_fonte": AISWEB_ATRIBUICAO_FONTE,
+            }
         return {
             "sucesso": False,
             "estado": "credenciais_rejeitadas" if exc.code in {401, 403} else "servico_indisponivel",
             "status_http": exc.code,
+            "atribuicao_fonte": AISWEB_ATRIBUICAO_FONTE,
         }
     except (URLError, TimeoutError, OSError):
         return {"sucesso": False, "estado": "servico_indisponivel", "motivo": "Não foi possível contatar o AISWEB."}
