@@ -456,12 +456,12 @@ class VpsNyxOS:
 
         def resolver_diretorio(
             cgroup_path: str,
-            mount_root: str,
-            mount_point: str,
+            cgroup_mount_root: str,
+            cgroup_mount_point: str,
         ) -> Path | None:
             cgroup = PurePosixPath(decodificar_mount_path(cgroup_path))
-            root = PurePosixPath(decodificar_mount_path(mount_root))
-            mount = Path(decodificar_mount_path(mount_point))
+            root = PurePosixPath(decodificar_mount_path(cgroup_mount_root))
+            mount = Path(decodificar_mount_path(cgroup_mount_point))
             if ".." in cgroup.parts or ".." in root.parts:
                 return None
 
@@ -479,9 +479,9 @@ class VpsNyxOS:
                 return None
             return candidato
 
-        def ancestrais(diretorio: Path, mount_point: str):
-            raiz = Path(decodificar_mount_path(mount_point))
-            atual = diretorio
+        def ancestrais(cgroup_directory: Path, cgroup_mount_point: str):
+            raiz = Path(decodificar_mount_path(cgroup_mount_point))
+            atual = cgroup_directory
             if atual != raiz and raiz not in atual.parents:
                 return
             while True:
