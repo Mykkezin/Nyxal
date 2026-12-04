@@ -130,7 +130,7 @@ VPS_NYXOS = VpsNyxOS()
 # ligar/desligar a máquina, mas não pode autorizar um impacto irreversível.
 # Autostart altera a política persistente de inicialização da VM; proteja os dois
 # sentidos da alteração, além da destruição do domínio.
-ACOES_VPS_IRREVERSIVEIS = frozenset({"destroy", "autostart", "autostart_off"})
+ACOES_VPS_PROTEGIDAS = frozenset({"destroy", "autostart", "autostart_off"})
 VPS_ACACOES_IRREVERSIVEIS_HABILITADAS = os.environ.get(
     "NYXAL_VPS_ACACOES_IRREVERSIVEIS", ""
 ).strip().lower() in {"1", "true", "yes", "on"}
@@ -1412,7 +1412,7 @@ class NyxalAPIHandler(BaseHTTPRequestHandler):
             try:
                 if self.path == "/api/vps/action":
                     acao = payload.get("acao")
-                    if acao in ACOES_VPS_IRREVERSIVEIS:
+                    if acao in ACOES_VPS_PROTEGIDAS:
                         if not VPS_ACACOES_IRREVERSIVEIS_HABILITADAS:
                             self._send_json(423, {
                                 "estado": "acao_nao_habilitada",
