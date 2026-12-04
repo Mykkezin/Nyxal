@@ -231,6 +231,7 @@ def main() -> int:
 
     os.environ["NYXOS_VPS_STORAGE"] = str(storage)
 
+    provisionamento_iniciado = False
     try:
         require_tool("virsh")
         require_tool("virt-install")
@@ -308,7 +309,9 @@ def main() -> int:
             if digest.hexdigest().lower() != image_hash.lower():
                 raise RuntimeError("SHA256_da_imagem_temporaria_nao_confere")
 
-            result = VpsNyxOS().provisionar(
+            provisionador = VpsNyxOS()
+            provisionamento_iniciado = True
+            result = provisionador.provisionar(
                 nome=args.name,
                 image_path=str(staged_image),
                 memory_mb=args.memory_mb,
@@ -333,7 +336,17 @@ def main() -> int:
         return 0
     except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
         print(f"ERRO: {exc}", file=sys.stderr)
-        print("Nenhuma ação de criação será tentada após uma falha de pré-validação.", file=sys.stderr)
+        if provisionamento_iniciado:
+            print(
+                "Falha durante a chamada ao provisionador; o domínio pode ter sido registrado parcialmente. "
+                "Antes de repetir, execute 'bash deploy/delta/diagnosticar_vm_mvp0.sh' e confira o domínio e os artefatos.",
+                file=sys.stderr,
+            )
+        else:
+            print(
+                "Falha de pré-validação; a chamada ao provisionador não foi iniciada.",
+                file=sys.stderr,
+            )
         return 2
 
 
