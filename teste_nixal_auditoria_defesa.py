@@ -180,7 +180,7 @@ class TestAuditoriaDefesaDuravel(unittest.TestCase):
                         sort_keys=True,
                         separators=(",", ":"),
                     )
-                    + "\\n"
+                    + "\n"
                 )
                 caminho.write_text(adulterado, encoding="utf-8")
                 bytes_adulterados = caminho.read_bytes()
