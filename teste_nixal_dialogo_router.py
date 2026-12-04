@@ -142,10 +142,15 @@ class TestNyxalPrimaryDialogueRouter(unittest.TestCase):
         self.assertEqual(result["resposta"], "Resposta local Qwen.")
         self.assertEqual(len(client.calls), 1)
         messages = client.calls[0]["messages"]
-        message_contents = [item.get("content", "") for item in messages]
-        self.assertIn("Mensagem antiga", message_contents)
-        self.assertIn("Resposta antiga", message_contents)
-        self.assertIn(dialog.PROMPT_MODO_CENA, message_contents[0])
+        self.assertIn(dialog.PROMPT_MODO_CENA, messages[0]["content"])
+        self.assertEqual(
+            messages[1:],
+            [
+                {"role": "user", "content": "Mensagem antiga"},
+                {"role": "assistant", "content": "Resposta antiga"},
+                {"role": "user", "content": "Mensagem atual"},
+            ],
+        )
         hub.responder.assert_not_called()
 
     def test_primary_api_injects_router_and_core_passes_session(self):
