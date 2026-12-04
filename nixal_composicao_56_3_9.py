@@ -31,7 +31,10 @@ import re
 from pathlib import Path
 from typing import Any
 
-import ollama
+try:
+    import ollama
+except ImportError:  # adaptador HTTP nativo; SDK Python é opcional
+    import nixal_ollama_http as ollama
 
 from nixal_agente_qwen import AgenteNixalQwen
 
