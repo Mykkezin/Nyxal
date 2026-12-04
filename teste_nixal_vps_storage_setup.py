@@ -49,6 +49,24 @@ class TesteStorageVpsLibvirt(unittest.TestCase):
         self.assertIn(f'"{expected}"', backend)
         self.assertIn(f'NYXOS_VPS_STORAGE:-{expected}', base)
 
+    def test_download_exige_storage_preparado_e_nao_cria_diretorio_sem_acl(self) -> None:
+        source = BASE_HELPER.read_text(encoding="utf-8")
+        self.assertIn('[[ ! -d "${STORAGE}" || -L "${STORAGE}" ]]', source)
+        self.assertIn('sudo -u libvirt-qemu test -x "${STORAGE}"', source)
+        self.assertIn("preparar_storage_vps.sh", source)
+        self.assertNotIn('mkdir -p "${STORAGE}"', source)
+
+    def test_instalador_instala_dependencia_acl(self) -> None:
+        source = INSTALLER.read_text(encoding="utf-8")
+        self.assertIn("acl", source)
+
+    def test_matriz_minima_reflete_todas_as_entradas(self) -> None:
+        matrix = (ROOT / ".github" / "matriz-validacao-raiz.txt").read_text(encoding="utf-8")
+        workflow = (ROOT / ".github" / "workflows" / "nyxal-root-test-matrix.yml").read_text(encoding="utf-8")
+        count = len([line for line in matrix.splitlines() if line.strip()])
+        self.assertEqual(count, 107)
+        self.assertIn("minimo=107", workflow)
+
     def test_instalador_informa_o_helper_sem_criar_storage_na_home(self) -> None:
         source = INSTALLER.read_text(encoding="utf-8")
         self.assertIn("deploy/vps/preparar_storage_vps.sh", source)
