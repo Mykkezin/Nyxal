@@ -111,10 +111,12 @@ def main() -> int:
         '"--memory=1g"',
         '"--cpus=1"',
         '"--user", "65534:65534"',
-        '"--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=64m"',
+        "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m",
+        "--tmpfs", "/home/nyxal-lab:rw,noexec,nosuid,nodev,size=64m",
     ):
         assert requisito in workflow, requisito
     assert 'dst=/work/resultado' not in workflow
+    assert '"--env", "HOME=/home/nyxal-lab"' in workflow
 
     invalido = (
         laboratorio.extrair_resultado_dos_logs(
