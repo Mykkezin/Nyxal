@@ -69,15 +69,16 @@ class TestNyxalAgentHub(unittest.TestCase):
                         hub.resolve_provider(provider)
                     self.assertFalse(hub.provider_configured(provider))
 
-    def test_chat_api_forces_local_nyxal_even_when_client_requests_gemini(self):
+    def test_chat_api_uses_local_only_provider_allowlist(self):
         from pathlib import Path
         source = (Path(__file__).resolve().parent / "nyxal_web_api.py").read_text(encoding="utf-8")
-        self.assertIn('provedor = "nyxal"', source)
-        self.assertIn('sessao_id = payload.get("sessao")', source)
-        self.assertNotIn(
-            'if self.path == "/api/agent/chat" and sessao_id is None:',
+        self.assertIn("AGENTE_NYXAL.resolve_provider(provedor)", source)
+        self.assertIn("provedor_conversa = provedor_resolvido", source)
+        self.assertIn(
+            'if self.path == "/api/agent/chat" or payload.get("provedor") is not None:',
             source,
         )
+        self.assertIn('sessao_id = payload.get("sessao")', source)
 
     def test_bloqueia_url_arbitraria_para_hermes_e_letta(self):
         with patch.dict(os.environ, {
@@ -139,17 +140,26 @@ class TestNyxalAgentHub(unittest.TestCase):
             {"role": "user", "content": "pergunta anterior"},
             {"role": "assistant", "content": "resposta anterior"},
         ]
-        with patch.object(hub, "_system_prompt_base", return_value="identidade"):
-            with patch.object(hub, "_letta_memory_context", return_value=""):
-                with patch("nixal_agent_hub.ask_responses_api", return_value="resposta atual"):
-                    result = hub._responder_provedor(
-                        "pergunta atual",
-                        "openai",
-                        "sessao-core",
-                        None,
-                        historico_externo=external_history,
-                    )
-        self.assertTrue(result["sucesso"])
+        with patch.object(hub, "_ask_gemini") as gemini:
+            with patch.object(hub, "_ask_hermes") as hermes:
+                with patch.object(hub, "_ask_letta") as letta:
+                    with patch("nixal_agent_hub.build_opener") as network_client:
+                        with self.assertRaises(RuntimeError) as raised:
+                            hub._responder_provedor(
+                                "pergunta atual",
+                                "openai",
+                                "sessao-core",
+                                None,
+                                historico_externo=external_history,
+                            )
+        self.assertEqual(
+            str(raised.exception),
+            "Provedores externos estão desabilitados no chat principal da Nyxal.",
+        )
+        gemini.assert_not_called()
+        hermes.assert_not_called()
+        letta.assert_not_called()
+        network_client.assert_not_called()
         self.assertEqual(hub._historico("sessao-core"), [])
 
     def test_shared_provider_client_rejects_redirects(self):
