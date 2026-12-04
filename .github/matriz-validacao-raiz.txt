@@ -64,6 +64,7 @@ teste_nivel_10_executor.py
 teste_nivel_10_observador_desenvolvimento.py
 teste_nivel_9_evolucao_controlada.py
 teste_nivel_9_integracao_governanca.py
+teste_nucleo_contexto_persistente.py
 teste_nivel_9_laboratorio_remoto.py
 teste_nixal_agregador_operacional.py
 teste_nixal_analise_operacional.py
