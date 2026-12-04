@@ -109,6 +109,7 @@ def main() -> int:
         '"--security-opt=no-new-privileges"',
         '"--pids-limit=64"',
         '"--memory=1g"',
+        '"--memory-swap=1g"',
         '"--cpus=1"',
         '"--user", "65534:65534"',
         '"--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=64m,uid=65534,gid=65534,mode=1777"',
