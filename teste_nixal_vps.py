@@ -62,6 +62,7 @@ def _detectar_recursos_com_fixture(
     *,
     afinidade: set[int],
     negados: frozenset[str] = frozenset(),
+    meminfo_text: str | None = None,
 ) -> tuple[int, int]:
     leitura_original = Path.read_text
 
@@ -73,6 +74,8 @@ def _detectar_recursos_com_fixture(
             if mountinfo_text is None:
                 raise PermissionError("mountinfo indisponível")
             return mountinfo_text
+        if nome == "/proc/meminfo" and meminfo_text is not None:
+            return meminfo_text
         if nome in negados:
             raise PermissionError("leitura de cgroup negada")
         return leitura_original(caminho, *args, **kwargs)
@@ -380,6 +383,45 @@ class VpsNyxOSTest(unittest.TestCase):
             finally:
                 self._recursos_patch.start()
             self.assertEqual(recursos, (896, 1))
+
+    def test_recursos_cgroup_v2_falha_fechado_se_diretorio_do_processo_nao_existir(self) -> None:
+        with tempfile.TemporaryDirectory() as diretorio:
+            mount = Path(diretorio) / "cgroup2"
+            mount.mkdir()
+            mountinfo = f"29 23 0:42 / {mount} rw - cgroup2 cgroup rw\\n"
+            cgroup = "0::/tenant/job-inexistente\\n"
+
+            self._recursos_patch.stop()
+            try:
+                with self.assertRaisesRegex(RuntimeError, "recursos_vps_indisponiveis"):
+                    _detectar_recursos_com_fixture(
+                        cgroup, mountinfo, afinidade={0, 1}
+                    )
+            finally:
+                self._recursos_patch.start()
+
+    def test_recursos_sem_controlador_memoria_usa_memavailable_com_reserva(self) -> None:
+        with tempfile.TemporaryDirectory() as diretorio:
+            mount = Path(diretorio) / "cgroup2"
+            leaf = mount / "tenant" / "job"
+            leaf.mkdir(parents=True)
+            mountinfo = f"29 23 0:42 / {mount} rw - cgroup2 cgroup rw\\n"
+            cgroup = "0::/tenant/job\\n"
+            meminfo = "MemTotal: 1048576 kB\\nMemAvailable: 524288 kB\\n"
+
+            self._recursos_patch.stop()
+            try:
+                recursos = _detectar_recursos_com_fixture(
+                    cgroup,
+                    mountinfo,
+                    afinidade={0, 1, 2, 3},
+                    meminfo_text=meminfo,
+                )
+            finally:
+                self._recursos_patch.start()
+
+            # 80% de 512 MiB realmente disponíveis, com quatro CPUs permitidas.
+            self.assertEqual(recursos, (409, 4))
 
     def test_recursos_hibridos_usam_memoria_v2_cpu_v1_e_afinidade(self) -> None:
         with tempfile.TemporaryDirectory() as diretorio:
