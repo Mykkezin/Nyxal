@@ -84,7 +84,7 @@ read -r -p "Prosseguir? Digite 's' para confirmar [s/N]: " ANSWER
 QEMU_GROUP="$(id -gn libvirt-qemu)"
 sudo mkdir -m 0700 -- "${STORAGE_TARGET}"
 sudo chown "$(id -un):${QEMU_GROUP}" -- "${STORAGE_TARGET}"
-sudo chmod 2770 -- "${STORAGE_TARGET}"
+sudo chmod 3770 -- "${STORAGE_TARGET}"
 if ! sudo setfacl -m 'u:libvirt-qemu:rwx,d:u:libvirt-qemu:rwx' -- "${STORAGE_TARGET}"; then
     fail "ACL não aplicada; o diretório foi mantido para inspeção: ${STORAGE_TARGET}"
 fi
