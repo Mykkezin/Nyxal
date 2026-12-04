@@ -40,7 +40,6 @@ class TesteBarreiraVpsIrreversivel(unittest.TestCase):
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.host, self.port = self.server.server_address
-        api.API_TOKEN = "segredo-de-teste"
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
