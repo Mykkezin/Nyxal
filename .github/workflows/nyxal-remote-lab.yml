@@ -79,7 +79,6 @@ jobs:
           import json
           import os
           import pathlib
-          import sys
 
           root = pathlib.Path("experimento")
           manifest_path = root / "manifesto.json"
@@ -167,10 +166,20 @@ jobs:
           mkdir -p "${RUNNER_TEMP}/nyxal-lab"
           cp -a experimento "${RUNNER_TEMP}/nyxal-lab/"
 
+      - name: Pull isolated Python runtime
+        run: |
+          set -euo pipefail
+          docker pull python:3.12-slim
+          IMAGE_REF="$(docker image inspect --format='{{index .RepoDigests 0}}' python:3.12-slim)"
+          test -n "$IMAGE_REF"
+          echo "NYXAL_LAB_IMAGE=$IMAGE_REF" >> "$GITHUB_ENV"
+
       - name: Execute experiment
         env:
           EXPERIMENT_ID: ${{ inputs.experiment_id }}
           EXPECTED_SHA: ${{ inputs.expected_sha }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           set -euo pipefail
 
@@ -179,9 +188,7 @@ jobs:
           import os
           import pathlib
           import resource
-          import signal
           import subprocess
-          import sys
           import time
 
           lab_root = pathlib.Path(os.environ["RUNNER_TEMP"]) / "nyxal-lab"
@@ -192,12 +199,10 @@ jobs:
           )
 
           entrypoint = manifest["entrypoint"]
-          entrypoint_path = lab_root / pathlib.PurePosixPath(entrypoint)
           timeout_seconds = int(manifest["timeout_seconds"])
 
           result_dir = lab_root / "resultado"
           result_dir.mkdir(parents=True, exist_ok=True)
-
           stdout_path = result_dir / "stdout.log"
           stderr_path = result_dir / "stderr.log"
           result_path = result_dir / "result.json"
@@ -213,60 +218,96 @@ jobs:
 
           (lab_root / "home").mkdir(parents=True, exist_ok=True)
 
-          def limits() -> None:
-              resource.setrlimit(
-                  resource.RLIMIT_CPU,
-                  (timeout_seconds, timeout_seconds),
-              )
-              resource.setrlimit(
-                  resource.RLIMIT_AS,
-                  (1024 * 1024 * 1024, 1024 * 1024 * 1024),
-              )
+          def limitar_saida_do_cliente_docker() -> None:
+              # stdout/stderr do candidato passam pelo cliente Docker no host.
+              # Limitar cada arquivo impede exaustão de disco por spam de logs.
+              limite_logs = 16 * 1024 * 1024
               resource.setrlimit(
                   resource.RLIMIT_FSIZE,
-                  (16 * 1024 * 1024, 16 * 1024 * 1024),
+                  (limite_logs, limite_logs),
               )
+              resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
           started = time.monotonic()
           return_code = None
           timed_out = False
           runner_error = None
+          container_name = None
 
           try:
               with stdout_path.open("w", encoding="utf-8") as stdout, stderr_path.open(
                   "w", encoding="utf-8"
               ) as stderr:
+                  container_name = (
+                      "nyxal-lab-"
+                      + os.environ["GITHUB_RUN_ID"]
+                      + "-"
+                      + os.environ["GITHUB_RUN_ATTEMPT"]
+                  )
+                  comando = [
+                      "docker", "run", "--rm",
+                      "--name", container_name,
+                      "--network", "none",
+                      "--read-only",
+                      "--cap-drop=ALL",
+                      "--security-opt=no-new-privileges",
+                      "--pids-limit=64",
+                      "--memory=1g",
+                      "--memory-swap=1g",
+                      "--cpus=1",
+                      "--user", "65534:65534",
+                      "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=64m,uid=65534,gid=65534,mode=1777",
+                      "--env", "HOME=/tmp",
+                      "--env", "PYTHONDONTWRITEBYTECODE=1",
+                      "--mount",
+                      "type=bind,src=" + str(lab_root / "experimento")
+                      + ",dst=/work/experimento,readonly",
+                      "--workdir", "/work",
+                      os.environ["NYXAL_LAB_IMAGE"],
+                      "python", "-I", "/work/" + entrypoint,
+                  ]
                   process = subprocess.Popen(
-                      [
-                          sys.executable,
-                          "-I",
-                          str(entrypoint_path),
-                      ],
+                      comando,
                       cwd=str(lab_root),
                       stdin=subprocess.DEVNULL,
                       stdout=stdout,
                       stderr=stderr,
                       env=safe_env,
-                      start_new_session=True,
-                      preexec_fn=limits,
+                      preexec_fn=limitar_saida_do_cliente_docker,
                   )
 
                   try:
                       return_code = process.wait(timeout=timeout_seconds + 5)
                   except subprocess.TimeoutExpired:
                       timed_out = True
-                      os.killpg(process.pid, signal.SIGKILL)
+                      subprocess.run(
+                          ["docker", "kill", container_name],
+                          capture_output=True,
+                          text=True,
+                          timeout=10,
+                          check=False,
+                      )
                       return_code = process.wait(timeout=10)
 
           except Exception as exc:
               runner_error = f"{type(exc).__name__}: {exc}"
+          finally:
+              if container_name is not None:
+                  try:
+                      subprocess.run(
+                          ["docker", "rm", "--force", container_name],
+                          capture_output=True,
+                          text=True,
+                          timeout=10,
+                          check=False,
+                      )
+                  except Exception:
+                      pass
 
           elapsed_ms = round(
               (time.monotonic() - started) * 1000,
               3,
           )
-
-          usage = resource.getrusage(resource.RUSAGE_CHILDREN)
 
           if runner_error is not None:
               status = "runner_error"
@@ -292,7 +333,15 @@ jobs:
               "exit_code": return_code,
               "timeout": timed_out,
               "tempo_execucao_ms": elapsed_ms,
-              "memoria_maxima_kb": int(usage.ru_maxrss),
+              "memoria_maxima_kb": None,
+              "limites_recursos": {
+                  "memoria": "1g",
+                  "cpu": 1,
+                  "processos": 64,
+                  "rede": "none",
+                  "filesystem": "somente_leitura_com_tmpfs_limitado",
+              },
+              "imagem_container": os.environ["NYXAL_LAB_IMAGE"],
               "runner_error": runner_error,
               "execucao_sem_secrets": True,
               "stable_modificada": False,

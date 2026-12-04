@@ -96,3 +96,5 @@ deploy/voice/test_nyxal_voice_prosody.py
 testes/teste_persistencia_cristal.py
 testes/teste_nyxal_fase0.py
 testes/teste_nyxal_preflight_fase1.py
+teste_api_barreira_vps.py
+teste_nixal_vps.py

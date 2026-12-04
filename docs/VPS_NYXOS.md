@@ -52,11 +52,16 @@ No Infinity → **VPS**, informe:
 
 - nome da VPS;
 - caminho da imagem base;
-- RAM;
-- vCPU;
-- disco.
+- RAM (512–32.768 MB);
+- vCPU (1–16);
+- disco (8–256 GB);
+- chave pública SSH.
 
-O NyxOS cria um disco QCOW2 independente e registra a máquina no libvirt. A instância pode ser iniciada automaticamente.
+Atenção de segurança: o endpoint de provisionamento exige Bearer mesmo em loopback. Configure NYXAL_API_TOKEN e envie o token por um cliente autenticado no backend ou por um proxy autenticado. A interface web local não recebe nem armazena o segredo; por isso, sem uma sessão/proxy autenticado, a ação de provisionar pela tela será recusada (401/403). Não injete o token em JavaScript, HTML, URL ou armazenamento do navegador.
+
+A imagem precisa estar dentro do diretório de storage dedicado; imagens fora dele são recusadas. O limite de memória respeita a capacidade física do host e o limite de vCPU respeita os processadores disponíveis, além dos tetos de 32 GB/16 vCPUs. Tipos booleanos, floats e strings numéricas são recusados.
+
+O NyxOS cria um disco QCOW2 independente e registra a máquina no libvirt.
 
 ## Limite atual
 

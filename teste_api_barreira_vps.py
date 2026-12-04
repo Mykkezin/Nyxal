@@ -51,14 +51,20 @@ class TesteBarreiraVpsIrreversivel(unittest.TestCase):
 
         self.addCleanup(restaurar)
 
-    def pos(self, corpo: dict, *, token: str | None = None) -> tuple[int, dict]:
+    def pos(
+        self,
+        corpo: dict,
+        *,
+        token: str | None = None,
+        path: str = "/api/vps/action",
+    ) -> tuple[int, dict]:
         bruto = json.dumps(corpo).encode("utf-8")
         cabecalhos = {"Content-Type": "application/json", "Content-Length": str(len(bruto))}
         if token is not None:
             cabecalhos["Authorization"] = f"Bearer {token}"
         conexao = http.client.HTTPConnection(self.host, self.port, timeout=3)
         try:
-            conexao.request("POST", "/api/vps/action", body=bruto, headers=cabecalhos)
+            conexao.request("POST", path, body=bruto, headers=cabecalhos)
             resposta = conexao.getresponse()
             texto = resposta.read().decode("utf-8", errors="replace")
             try:
@@ -95,6 +101,31 @@ class TesteBarreiraVpsIrreversivel(unittest.TestCase):
         action.assert_called_once_with(nome="delta", acao="destroy")
         self.assertEqual(status, 200)
         self.assertEqual(corpo.get("estado"), "acao_executada")
+
+    def test_provisionamento_exige_bearer_mesmo_em_loopback(self) -> None:
+        with patch.object(api.VPS_NYXOS, "provisionar") as provisionar:
+            status, corpo = self.pos({
+                "nome": "delta",
+                "image_path": "/tmp/base.img",
+                "ssh_public_key": "ssh-ed25519 chave",
+            }, path="/api/vps/provisionar")
+        self.assertEqual(status, 401)
+        self.assertEqual(corpo.get("estado"), "nao_autorizado")
+        provisionar.assert_not_called()
+
+    def test_provisionamento_com_bearer_valido_chega_ao_executor(self) -> None:
+        with patch.object(
+            api.VPS_NYXOS, "provisionar",
+            return_value={"sucesso": True, "estado": "vps_criada"},
+        ) as provisionar:
+            status, corpo = self.pos({
+                "nome": "delta",
+                "image_path": "/tmp/base.img",
+                "ssh_public_key": "ssh-ed25519 chave",
+            }, token="segredo-de-teste", path="/api/vps/provisionar")
+        self.assertEqual(status, 200)
+        self.assertEqual(corpo.get("estado"), "vps_criada")
+        provisionar.assert_called_once()
 
     def test_ciclo_reversivel_do_painel_continua_sem_token(self) -> None:
         """ON/OFF/REBOOT do painel local dependem da confiança de loopback."""

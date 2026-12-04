@@ -136,6 +136,15 @@ def executar() -> None:
                 "teste_"
             )
 
+        # O coordenador não executa arquivos de teste da branch no host.
+        # O comportamento é fail-closed até existir runner sandboxado.
+        resultado_execucao = coordenador.executar_testes_alterados()
+        assert resultado_execucao["estado"] == "execucao_local_bloqueada"
+        assert resultado_execucao["sucesso"] is False
+        assert resultado_execucao["execucao_local"] is False
+        assert resultado_execucao["requer_runner_isolado"] is True
+        assert resultado_execucao["testes_python"][0]["arquivo"] == "teste_modulo.py"
+
         # Um depósito sujo precisa ser reportado como sujo: sem isso o teste
         # não distingue "árvore limpa" de "git status falhou silenciosamente".
         (repositorio / "modulo.py").write_text("VALOR = 2\n", encoding="utf-8")

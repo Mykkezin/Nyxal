@@ -1379,6 +1379,11 @@ class NyxalAPIHandler(BaseHTTPRequestHandler):
             return
 
         if self.path in {"/api/vps/action", "/api/vps/provisionar"}:
+            # Provisionar VM grava discos, injeta chave SSH e registra domínio
+            # no hypervisor. Diferente de ligar/desligar no painel local, essa
+            # operação exige identidade explícita mesmo em loopback.
+            if self.path == "/api/vps/provisionar" and not self._authorized():
+                return
             try:
                 content_length = int(self.headers.get("Content-Length", "0"))
             except ValueError:
