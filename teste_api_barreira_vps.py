@@ -31,7 +31,7 @@ class TesteBarreiraVpsIrreversivel(unittest.TestCase):
         self.proxy_original = api.PROXY_MODE
         self.token_original = api.API_TOKEN
         self.cors_original = api.CORS_ORIGINS
-        self.habilitado_original = api.VPS_ACACOES_IRREVERSIVEIS_HABILITADAS
+        self.habilitado_original = api.VPS_ACOES_PROTEGIDAS_HABILITADAS
         api.PROXY_MODE = False
         api.API_TOKEN = "segredo-de-teste"
         api.CORS_ORIGINS = api.parse_allowed_origins("")
@@ -47,7 +47,7 @@ class TesteBarreiraVpsIrreversivel(unittest.TestCase):
             api.PROXY_MODE = self.proxy_original
             api.API_TOKEN = self.token_original
             api.CORS_ORIGINS = self.cors_original
-            api.VPS_ACACOES_IRREVERSIVEIS_HABILITADAS = self.habilitado_original
+            api.VPS_ACOES_PROTEGIDAS_HABILITADAS = self.habilitado_original
 
         self.addCleanup(restaurar)
 
@@ -75,7 +75,7 @@ class TesteBarreiraVpsIrreversivel(unittest.TestCase):
             conexao.close()
 
     def test_acao_irreversivel_negada_por_padrao_sem_habilitacao(self) -> None:
-        api.VPS_ACACOES_IRREVERSIVEIS_HABILITADAS = False
+        api.VPS_ACOES_PROTEGIDAS_HABILITADAS = False
         with patch.object(api.VPS_NYXOS, "action") as action:
             status, corpo = self.pos({"nome": "delta", "acao": "destroy"})
         self.assertEqual(status, 423)
@@ -83,7 +83,7 @@ class TesteBarreiraVpsIrreversivel(unittest.TestCase):
         action.assert_not_called()
 
     def test_acao_irreversivel_habilitada_exige_bearer_mesmo_em_loopback(self) -> None:
-        api.VPS_ACACOES_IRREVERSIVEIS_HABILITADAS = True
+        api.VPS_ACOES_PROTEGIDAS_HABILITADAS = True
         with patch.object(api.VPS_NYXOS, "action") as action:
             status, corpo = self.pos({"nome": "delta", "acao": "destroy"})
         self.assertIn(status, (401, 403))
@@ -91,7 +91,7 @@ class TesteBarreiraVpsIrreversivel(unittest.TestCase):
         self.assertNotIn("segredo-de-teste", json.dumps(corpo))
 
     def test_acao_irreversivel_executa_com_bearer_correto(self) -> None:
-        api.VPS_ACACOES_IRREVERSIVEIS_HABILITADAS = True
+        api.VPS_ACOES_PROTEGIDAS_HABILITADAS = True
         with patch.object(
             api.VPS_NYXOS, "action", return_value={"sucesso": True, "estado": "acao_executada"}
         ) as action:
@@ -129,7 +129,7 @@ class TesteBarreiraVpsIrreversivel(unittest.TestCase):
 
     def test_ciclo_reversivel_do_painel_continua_sem_token(self) -> None:
         """ON/OFF/REBOOT do painel local dependem da confiança de loopback."""
-        api.VPS_ACACOES_IRREVERSIVEIS_HABILITADAS = False
+        api.VPS_ACOES_PROTEGIDAS_HABILITADAS = False
         for acao in ("start", "shutdown", "reboot"):
             with self.subTest(acao=acao):
                 with patch.object(
@@ -140,7 +140,7 @@ class TesteBarreiraVpsIrreversivel(unittest.TestCase):
                 self.assertEqual(status, 200)
 
     def test_autostart_on_permanece_bloqueado_por_padrao(self) -> None:
-        api.VPS_ACACOES_IRREVERSIVEIS_HABILITADAS = False
+        api.VPS_ACOES_PROTEGIDAS_HABILITADAS = False
         with patch.object(api.VPS_NYXOS, "action") as action:
             status, corpo = self.pos({"nome": "delta", "acao": "autostart"})
         self.assertEqual(status, 423)
@@ -148,7 +148,7 @@ class TesteBarreiraVpsIrreversivel(unittest.TestCase):
         action.assert_not_called()
 
     def test_autostart_on_habilitado_exige_bearer_mesmo_em_loopback(self) -> None:
-        api.VPS_ACACOES_IRREVERSIVEIS_HABILITADAS = True
+        api.VPS_ACOES_PROTEGIDAS_HABILITADAS = True
         with patch.object(api.VPS_NYXOS, "action") as action:
             status, corpo = self.pos({"nome": "delta", "acao": "autostart"})
         self.assertIn(status, (401, 403))
@@ -156,7 +156,7 @@ class TesteBarreiraVpsIrreversivel(unittest.TestCase):
         self.assertNotIn("segredo-de-teste", json.dumps(corpo))
 
     def test_autostart_on_habilitado_executa_com_bearer_correto(self) -> None:
-        api.VPS_ACACOES_IRREVERSIVEIS_HABILITADAS = True
+        api.VPS_ACOES_PROTEGIDAS_HABILITADAS = True
         with patch.object(
             api.VPS_NYXOS, "action", return_value={"sucesso": True, "estado": "acao_executada"}
         ) as action:
@@ -167,7 +167,7 @@ class TesteBarreiraVpsIrreversivel(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(corpo.get("estado"), "acao_executada")
     def test_autostart_off_permanece_protegido_por_padrao(self) -> None:
-        api.VPS_ACACOES_IRREVERSIVEIS_HABILITADAS = False
+        api.VPS_ACOES_PROTEGIDAS_HABILITADAS = False
         with patch.object(api.VPS_NYXOS, "action") as action:
             status, _corpo = self.pos({"nome": "delta", "acao": "autostart_off"})
         self.assertEqual(status, 423)
