@@ -168,7 +168,12 @@ jobs:
           cp -a experimento "${RUNNER_TEMP}/nyxal-lab/"
 
       - name: Pull isolated Python runtime
-        run: docker pull python:3.12-slim
+        run: |
+          set -euo pipefail
+          docker pull python:3.12-slim
+          IMAGE_REF="$(docker image inspect --format='{{index .RepoDigests 0}}' python:3.12-slim)"
+          test -n "$IMAGE_REF"
+          echo "NYXAL_LAB_IMAGE=$IMAGE_REF" >> "$GITHUB_ENV"
 
       - name: Execute experiment
         env:
@@ -183,7 +188,6 @@ jobs:
           import json
           import os
           import pathlib
-          import resource
           import subprocess
           import sys
           import time
@@ -201,10 +205,6 @@ jobs:
 
           result_dir = lab_root / "resultado"
           result_dir.mkdir(parents=True, exist_ok=True)
-          # O container executa como UID não privilegiado e só recebe esta
-          # pasta gravável; o código candidato fica montado somente para leitura.
-          result_dir.chmod(0o777)
-
           stdout_path = result_dir / "stdout.log"
           stderr_path = result_dir / "stderr.log"
           result_path = result_dir / "result.json"
@@ -252,11 +252,8 @@ jobs:
                       "--mount",
                       "type=bind,src=" + str(lab_root / "experimento")
                       + ",dst=/work/experimento,readonly",
-                      "--mount",
-                      "type=bind,src=" + str(result_dir)
-                      + ",dst=/work/resultado",
                       "--workdir", "/work",
-                      "python:3.12-slim",
+                      os.environ["NYXAL_LAB_IMAGE"],
                       "python", "-I", "/work/" + entrypoint,
                   ]
                   process = subprocess.Popen(
@@ -289,8 +286,6 @@ jobs:
               3,
           )
 
-          usage = resource.getrusage(resource.RUSAGE_CHILDREN)
-
           if runner_error is not None:
               status = "runner_error"
               experiment_success = False
@@ -315,7 +310,15 @@ jobs:
               "exit_code": return_code,
               "timeout": timed_out,
               "tempo_execucao_ms": elapsed_ms,
-              "memoria_maxima_kb": int(usage.ru_maxrss),
+              "memoria_maxima_kb": None,
+              "limites_recursos": {
+                  "memoria": "1g",
+                  "cpu": 1,
+                  "processos": 64,
+                  "rede": "none",
+                  "filesystem": "somente_leitura_com_tmpfs_limitado",
+              },
+              "imagem_container": os.environ["NYXAL_LAB_IMAGE"],
               "runner_error": runner_error,
               "execucao_sem_secrets": True,
               "stable_modificada": False,
