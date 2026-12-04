@@ -781,6 +781,50 @@ class TesteContextoInvestigacaoPersistido(unittest.TestCase):
         self.assertNotIn(payload_privado, str(telemetria))
         self.assertNotIn("SBSP", str(telemetria))
 
+    def test_core_registra_capacidade_direta_falha_sem_confundir_com_ferramentas_qwen(self) -> None:
+        cliente = FakeChatClient()
+        dialogo = DialogoQwenNixal(modelo="fixture-model", cliente=cliente)
+        dialogo.responder = lambda texto, **kwargs: {
+            "sucesso": True,
+            "estado": "resposta_gerada",
+            "resposta": "Não consegui concluir a capacidade direta; segue a conversa.",
+            "ferramentas_executadas": [],
+        }
+        nucleo = self.criar_nucleo(
+            dialogo=dialogo,
+            memoria_investigacao=self.memoria,
+            contexto_historico_relevante=self.contexto,
+            memoria_conhecimento=self.memoria_conhecimento,
+        )
+        nucleo._atender = lambda _texto: {
+            "atendida": False,
+            "necessidade": "Consultar METAR SBSP",
+            "capacidade_escolhida": "consultar_metar_taf",
+            "argumentos": {"icao": "SBSP"},
+            "resultado": {"sucesso": False, "erro": "payload privado"},
+        }
+
+        resposta = nucleo.processar(
+            nucleo.interface.criar_entrada(
+                "Consulte o METAR de SBSP.",
+                sessao="sessao-capacidade-direta-falha",
+            )
+        )
+        capacidade = resposta["valor"]["execucao_capacidade_direta"]
+        ferramentas = resposta["valor"]["execucao_ferramentas"]
+
+        self.assertEqual(capacidade["origem"], "agente_capacidade")
+        self.assertEqual(capacidade["estado"], "falha_ou_recusa")
+        self.assertEqual(capacidade["itens"], [{
+            "nome": "consultar_metar_taf",
+            "execucao_ok": False,
+            "estado": "falha_ou_recusa",
+        }])
+        self.assertEqual(ferramentas["origem"], "dialogo_qwen")
+        self.assertEqual(ferramentas["estado"], "nenhuma")
+        self.assertNotIn("SBSP", str(capacidade))
+        self.assertNotIn("payload privado", str(capacidade))
+
     def test_sanitizacao_de_contexto_redige_bearer_e_token_generico(self) -> None:
         entrada = (
             "Standalone Bearer bearer_secret_123 "

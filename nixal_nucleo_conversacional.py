@@ -373,12 +373,17 @@ class NucleoConversacionalNixal:
             )
 
         telemetria_execucao_ferramentas = {
-            "origem": "nao_aplicavel",
-            "estado": "nenhuma",
+            "origem": "dialogo_qwen",
+            "estado": "nao_consultada",
             "quantidade": 0,
             "itens": [],
             "argumentos_e_resultados_omitidos": True,
         }
+        telemetria_capacidade_direta = (
+            self._resumir_capacidade_direta(resultado)
+            if isinstance(resultado, dict) and resultado.get("capacidade_escolhida") is not None
+            else None
+        )
         coordenacao_especialistas_resumo: dict[str, Any] | None = None
 
         if resultado["atendida"]:
@@ -388,8 +393,6 @@ class NucleoConversacionalNixal:
                     resultado
                 )
             )
-            telemetria_execucao_ferramentas = self._resumir_capacidade_direta(resultado)
-
             estado_resposta = "resposta_capacidade"
 
         else:
@@ -467,6 +470,7 @@ class NucleoConversacionalNixal:
         if coordenacao_especialistas_resumo is not None:
             resposta["valor"]["coordenacao_especialistas"] = coordenacao_especialistas_resumo
         resposta["valor"]["execucao_ferramentas"] = telemetria_execucao_ferramentas
+        resposta["valor"]["execucao_capacidade_direta"] = telemetria_capacidade_direta
         resposta["valor"]["mensagem_armazenada"] = (
             usuario_registrado and assistente_registrado
         )
