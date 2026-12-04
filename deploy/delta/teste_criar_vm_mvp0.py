@@ -301,6 +301,54 @@ class TesteCriacaoGuardadaVMDelta(unittest.TestCase):
         self.assertEqual(list(storage.iterdir()), [])
         self.assertEqual(image.read_bytes(), image_bytes)
 
+    def test_bloqueia_storage_sem_reserva_para_staging_e_qcow2(self) -> None:
+        home = self.root / "home-limite-storage"
+        home.mkdir()
+        storage = self.root / "storage-limite"
+        storage.mkdir()
+        key = self.root / "key-limite.pub"
+        key.write_text("ssh-ed25519 QUJD comment\n", encoding="utf-8")
+        image = self.root / delta_vm.DEFAULT_IMAGE_NAME
+        image_bytes = b"verified-delta-base-image-fixture"
+        image.write_bytes(image_bytes)
+        image_hash = hashlib.sha256(image_bytes).hexdigest()
+        fake_stdin = SimpleNamespace(isatty=lambda: True)
+        fake_module = types.ModuleType("nixal_vps")
+        fake_vps_class = Mock()
+        fake_module.VpsNyxOS = fake_vps_class
+        required = delta_vm.MIN_FREE_BYTES + len(image_bytes) + 16 * delta_vm.GIB
+
+        with (
+            patch.object(delta_vm.sys, "argv", [
+                "criar_vm_mvp0.py", "--storage", str(storage), "--image", str(image),
+            ]),
+            patch.object(delta_vm.sys, "stdin", fake_stdin),
+            patch.object(delta_vm.Path, "home", return_value=home),
+            patch.dict(os.environ, {"NYXOS_VPS_LIBVIRT_URI": "qemu:///system"}, clear=False),
+            patch.dict(sys.modules, {"nixal_vps": fake_module}),
+            patch.object(delta_vm, "require_tool"),
+            patch.object(delta_vm.shutil, "which", return_value="/usr/bin/getfacl"),
+            patch.object(delta_vm, "run", return_value=SimpleNamespace(
+                returncode=0,
+                stdout="user:libvirt-qemu:rwx\ndefault:user:libvirt-qemu:rwx\n",
+                stderr="",
+            )),
+            patch.object(delta_vm, "find_ssh_key", return_value=key),
+            patch.object(delta_vm, "verify_image", return_value=image_hash),
+            patch.object(delta_vm, "check_libvirt"),
+            patch.object(delta_vm, "free_space", return_value=(required - 1, self.root)),
+            patch("builtins.input", return_value="s") as prompt,
+            patch("sys.stdout", new=io.StringIO()),
+            patch("sys.stderr", new=io.StringIO()),
+        ):
+            result = delta_vm.main()
+
+        self.assertEqual(result, 2)
+        prompt.assert_not_called()
+        fake_vps_class.assert_not_called()
+        self.assertEqual(list(storage.iterdir()), [])
+        self.assertEqual(image.read_bytes(), image_bytes)
+
     def test_storage_helper_exige_confirmacao_antes_da_alteracao(self) -> None:
         source = (DELTA_DIR / "preparar_storage_mvp0.sh").read_text(encoding="utf-8")
         prompt = source.index('read -r -p "Prosseguir? Digite')
