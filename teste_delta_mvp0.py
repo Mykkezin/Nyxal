@@ -94,12 +94,12 @@ class TesteDeltaMVP0(unittest.TestCase):
             ))
             stack.enter_context(patch.object(delta, "find_ssh_key", return_value=self.key))
             if erro_imagem is None:
-                stack.enter_context(patch.object(delta, "verify_image", return_value="a" * 64))
+                stack.enter_context(patch.object(delta, "verify_image", return_value=hashlib.sha256(self.image.read_bytes()).hexdigest()))
             else:
                 stack.enter_context(patch.object(delta, "verify_image", side_effect=erro_imagem))
             stack.enter_context(patch.object(delta, "check_libvirt"))
             stack.enter_context(
-                patch.object(delta, "free_space", return_value=(20 * delta.GIB, self.pasta))
+                patch.object(delta, "free_space", return_value=(40 * delta.GIB, self.pasta))
             )
             stdout = io.StringIO()
             stderr = io.StringIO()
@@ -140,6 +140,22 @@ class TesteDeltaMVP0(unittest.TestCase):
         self.vps_instance.provisionar.assert_not_called()
 
     def test_confirmacao_explicita_chama_apenas_provisionador_existente(self) -> None:
+        staged_path: Path | None = None
+
+        def conferir_imagem_staged(**kwargs):
+            nonlocal staged_path
+            staged_path = Path(kwargs["image_path"])
+            self.assertTrue(staged_path.is_file())
+            self.assertNotEqual(staged_path, self.image)
+            self.assertTrue(staged_path.resolve().is_relative_to(self.storage.resolve()))
+            self.assertEqual(staged_path.read_bytes(), self.image.read_bytes())
+            self.assertEqual(
+                hashlib.sha256(staged_path.read_bytes()).hexdigest(),
+                hashlib.sha256(self.image.read_bytes()).hexdigest(),
+            )
+            return {"sucesso": True}
+
+        self.vps_instance.provisionar.side_effect = conferir_imagem_staged
         resultado, input_mock, vps_class = self.executar_main(answer="s")
         self.assertEqual(resultado, 0)
         input_mock.assert_called_once()
@@ -147,10 +163,12 @@ class TesteDeltaMVP0(unittest.TestCase):
         self.vps_instance.provisionar.assert_called_once()
         kwargs = self.vps_instance.provisionar.call_args.kwargs
         self.assertEqual(kwargs["nome"], "delta-mvp0")
-        self.assertEqual(kwargs["image_path"], str(self.image.resolve()))
+        self.assertIsNotNone(staged_path)
+        self.assertFalse(staged_path.exists())
         self.assertEqual(kwargs["ssh_public_key"], "ssh-ed25519 AAAATESTKEYDATA")
         self.assertFalse(kwargs["autostart"])
         self.assertFalse(self.vps_instance.provisionar.call_args.kwargs.get("executor_autorizado", False))
+        self.assertTrue(self.image.is_file())
 
     def test_verify_image_aceita_apenas_hash_correspondente_ao_sidecar(self) -> None:
         digest = hashlib.sha256(self.image.read_bytes()).hexdigest()
