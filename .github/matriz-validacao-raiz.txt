@@ -77,6 +77,7 @@ teste_nixal_evidencia_operacional.py
 teste_nixal_fechamento_cadeia_operacional.py
 teste_nixal_dialogo_router.py
 teste_nixal_memoria_conversacional.py
+teste_nixal_multi_model_orchestrator.py
 teste_nixal_integracao_google.py
 teste_nixal_normalizador_operacional.py
 teste_nixal_responses_api.py
