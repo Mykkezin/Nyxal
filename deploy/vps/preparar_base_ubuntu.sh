@@ -1,7 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-STORAGE="${NYXOS_VPS_STORAGE:-${HOME}/NyxOS/VPS}"
+# Prefer the configured systemd service path. The storage helper writes only
+# this single variable into ~/.config/nyxal/nyxal.env; parse it as data, never source it.
+ENV_FILE="${HOME}/.config/nyxal/nyxal.env"
+if [[ -z "${NYXOS_VPS_STORAGE:-}" && -f "${ENV_FILE}" && ! -L "${ENV_FILE}" ]]; then
+    CONFIGURED_STORAGE="$(awk -F= '$1 == "NYXOS_VPS_STORAGE" { value = substr($0, index($0, "=") + 1) } END { print value }' "${ENV_FILE}")"
+    if [[ -n "${CONFIGURED_STORAGE}" ]]; then
+        NYXOS_VPS_STORAGE="${CONFIGURED_STORAGE}"
+    fi
+fi
+STORAGE="${NYXOS_VPS_STORAGE:-/var/lib/libvirt/images/nyxos-vps-storage}"
+if [[ ! "${STORAGE}" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
+    echo "ERRO: caminho de NYXOS_VPS_STORAGE inválido; use caminho absoluto sem espaços." >&2
+    exit 1
+fi
 URL="${NYXOS_VPS_BASE_IMAGE_URL:-https://cloud-images.ubuntu.com/releases/noble/release/ubuntu-24.04-server-cloudimg-amd64.img}"
 TARGET="${STORAGE}/ubuntu-24.04-server-cloudimg-amd64.img"
 BASE_URL="${URL%/*}"
