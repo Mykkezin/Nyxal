@@ -53,7 +53,7 @@ O orquestrador não é uma nova memória, agente autônomo ou autoridade de exec
 3. parallel_review: GPT e Gemini recebem a mesma tarefa delimitada em paralelo; Nyxal compara divergências e sintetiza.
 4. sequential_critique: um provedor produz uma proposta e o outro faz crítica estruturada; Nyxal decide o que aproveitar.
 
-O modo paralelo exige os dois adaptadores (OpenAI e Gemini) e dois workers; se qualquer pré-condição faltar, nenhuma chamada é iniciada. A crítica sequencial também exige os dois adaptadores. Esses modos não degradam silenciosamente para execução com um único provedor. O modo paralelo não deve ser usado indiscriminadamente: aumenta latência, custo e exposição de dados. Para tarefas simples, preferir `select_one` ou o modelo local.
+O modo paralelo exige os dois adaptadores (OpenAI e Gemini) e dois workers; se qualquer pré-condição faltar, nenhuma chamada é iniciada. A crítica sequencial também exige os dois adaptadores. Se o primeiro provedor da crítica sequencial falhar, o segundo não é chamado e o resultado é `proposal_provider_failed`; se a crítica falhar depois de uma proposta válida, o resultado é `partial_success`. Esses modos não degradam silenciosamente para execução com um único provedor. O modo paralelo não deve ser usado indiscriminadamente: aumenta latência, custo e exposição de dados. Para tarefas simples, preferir `select_one` ou o modelo local.
 
 ## 5. Contratos de segurança e dados
 
