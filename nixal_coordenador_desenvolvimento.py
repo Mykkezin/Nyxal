@@ -330,7 +330,29 @@ class CoordenadorDesenvolvimentoNixal:
                 "estado": "nenhum_teste_alterado",
                 "testes_python": [],
                 "sucesso": True,
+                "execucao_local": False,
             }
+
+        # Testes fazem parte do código da branch e, portanto, são entrada não
+        # confiável. Não os execute com os privilégios, credenciais e filesystem
+        # do usuário da Nyxal. Até existir um executor sandboxado para este
+        # coordenador, falhe fechado e delegue a execução ao CI isolado.
+        return {
+            "estado": "execucao_local_bloqueada",
+            "testes_python": [
+                {
+                    "arquivo": teste,
+                    "sucesso": False,
+                    "codigo_saida": None,
+                    "saida": "",
+                    "erro": "Teste não executado localmente: requer runner isolado.",
+                }
+                for teste in testes
+            ],
+            "sucesso": False,
+            "execucao_local": False,
+            "requer_runner_isolado": True,
+        }
 
         if not self.python.exists():
             return {
