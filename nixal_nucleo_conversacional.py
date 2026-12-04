@@ -309,8 +309,15 @@ class NucleoConversacionalNixal:
         )
 
         consultar_conversas_anteriores = self._deve_recuperar_conversas_anteriores(texto)
+        detector_coordenacao = getattr(
+            DialogoQwenNixal,
+            "pedido_coordenacao_especialistas",
+            None,
+        )
         coordenacao_especialistas_solicitada = (
-            DialogoQwenNixal.pedido_coordenacao_especialistas(texto) is True
+            detector_coordenacao(texto) is True
+            if callable(detector_coordenacao)
+            else False
         )
         priorizar_dialogo = self._deve_priorizar_dialogo(
             texto,
