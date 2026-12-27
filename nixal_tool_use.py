@@ -1348,12 +1348,41 @@ def aplicar_edicao_workspace(plano_id: str, confirmacao_exata: str) -> dict[str,
             }
 
 
+def iniciar_autonomia_codigo(objetivo: str) -> dict[str, Any]:
+    """Executa um ciclo único de autodesenvolvimento em branch/worktree isolada."""
+    def ativo(nome: str) -> bool:
+        return os.environ.get(nome, "").strip().casefold() in {"1", "true", "yes", "on"}
+
+    if not ativo("NYXAL_ENABLE_AUTONOMOUS_CODING"):
+        return {
+            "sucesso": False,
+            "estado": "autonomia_codigo_desativada",
+            "motivo": "Ative NYXAL_ENABLE_AUTONOMOUS_CODING no ambiente local.",
+        }
+    if not isinstance(objetivo, str) or not objetivo.strip() or len(objetivo) > 2000:
+        return {"sucesso": False, "estado": "objetivo_invalido"}
+    try:
+        from nixal_autonomia_codigo import AutonomiaCodigoNixal
+
+        repositorio = os.environ.get("NYXAL_AUTONOMY_REPOSITORY") or str(BASE_DIR)
+        motor = AutonomiaCodigoNixal(repositorio=repositorio)
+        return motor.executar(objetivo)
+    except Exception as erro:
+        return {
+            "sucesso": False,
+            "estado": "falha_segura",
+            "erro_tipo": type(erro).__name__,
+            "motivo": str(erro)[:400],
+        }
+
+
 def registrar_capacidades_operacionais(
     capacidades: Any,
     *,
     incluir_acoes: bool = False,
     incluir_dados_privados: bool = False,
     incluir_edicao_workspace: bool = False,
+    incluir_autonomia_codigo: bool = False,
     store: NotasLembretesNixOS | None = None,
 ) -> None:
     """Registra ferramentas operacionais com escopo conservador.
@@ -1374,6 +1403,8 @@ def registrar_capacidades_operacionais(
         raise TypeError("incluir_dados_privados precisa ser booleano.")
     if not isinstance(incluir_edicao_workspace, bool):
         raise TypeError("incluir_edicao_workspace precisa ser booleano.")
+    if not isinstance(incluir_autonomia_codigo, bool):
+        raise TypeError("incluir_autonomia_codigo precisa ser booleano.")
     if incluir_edicao_workspace and not incluir_acoes:
         raise ValueError("Edição de workspace exige o opt-in de ações mutáveis.")
     notas = store or NotasLembretesNixOS()
@@ -1652,11 +1683,34 @@ def registrar_capacidades_operacionais(
             "acao_com_pedido_explicito",
         )
 
+    if incluir_autonomia_codigo:
+        adicionar(
+            "iniciar_autonomia_codigo",
+            "Executa um ciclo local de autodesenvolvimento: analisa o repositório, altera código apenas em Git worktree/branch candidata, executa validação isolada e registra evidências. Não faz push, merge, integração ou deploy.",
+            "Codificar, avaliar e reparar uma proposta pequena da Nyxal em branch isolada, sujeita aos gates N9 antes de integração.",
+            [
+                "Inicie um ciclo de autodesenvolvimento para corrigir a tipagem do módulo X",
+                "Execute um ciclo de autoreparo e avaliação da Nyxal para o erro Y",
+                "Implemente a correção Z em uma branch candidata isolada",
+            ],
+            iniciar_autonomia_codigo,
+            {
+                "objetivo": {
+                    "tipo": "string", "obrigatorio": True,
+                    "descricao": "Objetivo verificável do ciclo; até 2.000 caracteres",
+                    "max_length": 2000,
+                },
+            },
+            "desenvolvimento",
+            ["autodesenvolvimento", "autocodificação", "autorreparo de código", "corrigir código", "evolução de software", "implementar correção"],
+            "acao_com_pedido_explicito",
+        )
+
 __all__ = [
     "NotasLembretesNixOS", "ServicoLembretesNixOS", "registrar_capacidades_operacionais",
     "pesquisar_web", "consultar_metar_taf", "consultar_notam_aisweb", "consultar_cartas_aisweb",
     "consultar_home_assistant",
     "buscar_arquivos", "ler_arquivo_usuario", "consultar_emails_google",
     "ler_email_google", "consultar_agenda_google", "abrir_aplicativo", "executar_diagnostico",
-    "preparar_edicao_workspace", "aplicar_edicao_workspace",
+    "preparar_edicao_workspace", "aplicar_edicao_workspace", "iniciar_autonomia_codigo",
 ]

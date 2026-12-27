@@ -64,10 +64,12 @@ journalctl --user -u nyxal-api.service -u nyxos-residente.service -u nyxos-inter
 
 A partir dessas mensagens será possível identificar a dependência, importação ou configuração concreta que impede a inicialização. O script de diagnóstico não lê nem imprime valores de `nyxal.env`.
 
-## Limite atual da autoevolução
+## Autodesenvolvimento de código (opt-in)
 
-O projeto possui descoberta AE1, experimento remoto AE2, avaliação AE3, coordenação AE4, descoberta AE5, aprendizado persistido e os gates N9/LLC. Ativar o ciclo significa que essas capacidades existentes passam a trabalhar no perfil residente; **não significa que a Nyxal já possa alterar e integrar seu próprio código sem revisão**.
+O módulo `nixal_autonomia_codigo.py` liga o diálogo local a um gerador de patch executado pelo Ollama em loopback. Ele cria uma Git worktree e branch candidatas, restringe o modelo a ferramentas de leitura e escrita nessa cópia, valida sintaxe e `git diff --check`, executa testes versionados no SHA-base dentro de `bubblewrap` sem rede e tenta até duas rodadas de reparo. Um candidato aprovado recebe commit somente na branch descartável e relatório externo ao repositório.
 
-O próximo passo técnico para geração autônoma de melhorias de código continua sendo ligar um gerador de patch isolado, uma worktree descartável, testes e benchmarks reproduzíveis, verificação de segurança, comparação com baseline e artefato reversível à governança já existente. A proposta deve permanecer aguardando autorização explícita para promoção. Nenhuma melhoria pode sobrescrever `main` nem alterar o kernel diretamente.
+A capacidade exige apenas o opt-in dedicado `NYXAL_ENABLE_AUTONOMOUS_CODING=1`; não habilita as demais ações mutáveis. Consulte [Autodesenvolvimento de código governado](NYXAL_AUTONOMIA_CODIGO.md) para requisitos, ativação e operação. Sem sandbox/testes confiáveis, o ciclo falha fechado.
+
+**A capacidade gera e valida candidatos; não os promove.** Push, PR, merge, deploy, alterações em `main` e treinamento de pesos não são automáticos. Revisão humana, CI/Qodana/CodeRabbit e os gates N9/LLC continuam obrigatórios antes da integração.
 
 O objetivo de produto deve ser um NyxOS distribuível sobre Linux primeiro: boot reprodutível, instalação declarativa, atualização assinada, recuperação comprovável, runtime local/privado e fronteira de permissões clara. Um kernel próprio fica condicionado a uma necessidade técnica demonstrada, não à vontade de dar à IA acesso irrestrito ao host.

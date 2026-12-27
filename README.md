@@ -30,6 +30,9 @@ The resident systemd profile enables persisted learning, gated AE2 experiments, 
 
 AE1 → AE5 remain governed capabilities. They do not grant automatic integration authority.
 
+### Autonomous code development (explicit opt-in)
+The local Qwen/Ollama dialogue can run a bounded self-development cycle in a disposable Git worktree: inspect, write candidate code, run trusted baseline tests in a network-isolated `bubblewrap` sandbox, and retry repairs. A passing result is committed only to a candidate branch with an external evidence report. It does not push, merge, deploy, or modify `main`. Setup and operating limits: [docs/NYXAL_AUTONOMIA_CODIGO.md](docs/NYXAL_AUTONOMIA_CODIGO.md).
+
 ### Learning Loop Causal
 - **LLC.1** — deterministic influence of prior learning on decision
 - **LLC.2** — operational feedback and transition closure

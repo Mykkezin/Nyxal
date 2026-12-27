@@ -62,13 +62,15 @@ class TestOllamaHTTP(unittest.TestCase):
         self.assertTrue(parts[1]["done"])
         self.assertTrue(response.closed)
 
-    def test_http_error_nao_expoe_body(self):
-        error = HTTPError("http://127.0.0.1:11434/api/chat", 500, "Failure", {}, io.BytesIO(b"secret-body"))
+    def test_http_error_nao_expoe_body_e_fecha_resposta(self):
+        corpo = io.BytesIO(b"secret-body")
+        error = HTTPError("http://127.0.0.1:11434/api/chat", 500, "Failure", {}, corpo)
         with patch.object(engine, "build_opener") as build:
             build.return_value.open.side_effect = error
             with self.assertRaisesRegex(engine.OllamaHTTPError, "HTTP 500") as raised:
                 engine.chat(model="qwen2:7b", messages=[{"role":"user","content":"x"}])
         self.assertNotIn("secret-body", str(raised.exception))
+        self.assertTrue(corpo.closed, "o corpo HTTPError precisa ser fechado após sanitização")
 
     def test_host_rejeita_credenciais_query_e_path(self):
         for value in ("http://user:secret@127.0.0.1:11434", "http://127.0.0.1:11434/?x=1", "http://127.0.0.1:11434/api"):

@@ -160,6 +160,92 @@ class TestNyxalFunctionCalling(unittest.TestCase):
         self.assertIn('"estado":"conhecimento_candidato_relevante"', system)
         self.assertNotIn("/home/", system)
 
+    def test_autonomia_explicita_e_despachada_sem_tool_call_nativo(self):
+        efeitos = []
+
+        class GerenciadorFake:
+            def __init__(self):
+                self.capacidades = {
+                    "iniciar_autonomia_codigo": types.SimpleNamespace(
+                        politica="acao_com_pedido_explicito"
+                    )
+                }
+
+            def listar_capacidades(self):
+                return [{
+                    "nome": "iniciar_autonomia_codigo",
+                    "descricao": "Executa ciclo isolado de autodesenvolvimento.",
+                    "argumentos": {
+                        "objetivo": {
+                            "tipo": "string",
+                            "obrigatorio": True,
+                            "max_length": 2000,
+                        }
+                    },
+                }]
+
+            def executar(self, nome, *, autorizacao_explicita=False, **argumentos):
+                self.asserted = (nome, autorizacao_explicita, argumentos)
+                if not autorizacao_explicita:
+                    return types.SimpleNamespace(sucesso=False, resultado=None)
+                efeitos.append(argumentos["objetivo"])
+                return types.SimpleNamespace(
+                    sucesso=True,
+                    resultado={"estado": "ciclo_concluido", "branch": "nyxal/autonomia-codigo/teste"},
+                )
+
+        pedido = (
+            "Inicie um ciclo de autodesenvolvimento da Nyxal para corrigir "
+            "um problema restrito no cliente HTTP."
+        )
+        cliente = ClienteFake([
+            {"message": {"content": '```json {"name":"iniciar_autonomia_codigo"}```'}},
+        ])
+        dialogo = DialogoQwenNixal(cliente=cliente)
+        manager = GerenciadorFake()
+        with patch.dict(os.environ, {
+            "NYXAL_ENABLE_AUTONOMOUS_CODING": "1",
+            "NYXAL_FUNCTION_CALLING_ENABLED": "true",
+        }):
+            with patch.object(dialogo, "_gerenciador_ferramentas", return_value=manager):
+                resultado = dialogo.responder(pedido)
+
+        self.assertTrue(resultado["sucesso"])
+        self.assertEqual(resultado["quantidade_ferramentas"], 1)
+        self.assertTrue(resultado["ferramentas_executadas"][0]["ok"])
+        self.assertEqual(efeitos, [pedido])
+        self.assertEqual(cliente.chamadas, [], "não deve depender de tool_call do modelo")
+        self.assertIn("ciclo_concluido", resultado["resposta"])
+
+    def test_pergunta_sobre_autonomia_nao_despacha_ferramenta(self):
+        cliente = ClienteFake([{"message": {"content": "Posso explicar como funciona."}}])
+        dialogo = DialogoQwenNixal(cliente=cliente)
+        manager = GerenciadorCapacidades()
+        with patch.dict(os.environ, {"NYXAL_ENABLE_AUTONOMOUS_CODING": "1"}):
+            with patch.object(dialogo, "_gerenciador_ferramentas", return_value=manager):
+                resultado = dialogo.responder("Como faço para iniciar um ciclo de autodesenvolvimento?")
+        self.assertTrue(resultado["sucesso"])
+        self.assertEqual(resultado["quantidade_ferramentas"], 0)
+        self.assertEqual(len(cliente.chamadas), 1)
+
+    def test_autonomia_explicitamente_solicitada_sem_optin_e_bloqueada(self):
+        cliente = ClienteFake([])
+        dialogo = DialogoQwenNixal(cliente=cliente)
+        manager = GerenciadorCapacidades()
+        registrar_capacidades_operacionais(
+            manager,
+            incluir_autonomia_codigo=True,
+        )
+        pedido = "Inicie um ciclo de autodesenvolvimento da Nyxal para um teste."
+        with patch.dict(os.environ, {"NYXAL_ENABLE_AUTONOMOUS_CODING": "0"}):
+            with patch.object(dialogo, "_gerenciador_ferramentas", return_value=manager):
+                resultado = dialogo.responder(pedido)
+        self.assertTrue(resultado["sucesso"])
+        self.assertEqual(resultado["quantidade_ferramentas"], 1)
+        self.assertFalse(resultado["ferramentas_executadas"][0]["ok"])
+        self.assertIn("opt-in", resultado["resposta"])
+        self.assertEqual(cliente.chamadas, [])
+
     def test_conversa_textual_continua_sem_tool_call(self):
         cliente = ClienteFake([{"message": {"content": "Olá!"}}])
         dialogo = DialogoQwenNixal(cliente=cliente)

@@ -45,6 +45,7 @@ class DialogoQwenNixal:
     FERRAMENTAS_MUTAVEIS = frozenset({
         "salvar_nota", "criar_lembrete", "abrir_aplicativo",
         "preparar_edicao_workspace", "aplicar_edicao_workspace",
+        "iniciar_autonomia_codigo",
     })
     FERRAMENTAS_WORKSPACE = frozenset({
         "preparar_edicao_workspace", "aplicar_edicao_workspace",
@@ -71,6 +72,8 @@ class DialogoQwenNixal:
         "explicitamente habilitadas no ambiente e quando a mensagem atual do "
         "usuário solicitar a ação; shell genérico nunca está disponível. "
         "A escrita de arquivos do workspace exige também NYXAL_ENABLE_WORKSPACE_WRITE=1. "
+        "A ferramenta iniciar_autonomia_codigo exige NYXAL_ENABLE_AUTONOMOUS_CODING=1; "
+        "ela trabalha somente em Git worktree/branch candidata, valida em sandbox sem rede e nunca faz push, merge ou deploy. "
         "Nessa função, primeiro prepare_edicao_workspace cria apenas um plano e um diff; "
         "nunca aplique o plano na mesma conversa/turno. Só aplicar_edicao_workspace "
         "pode escrever, e apenas em uma mensagem posterior que contenha exatamente "
@@ -193,11 +196,15 @@ class DialogoQwenNixal:
                     edicao_workspace = os.environ.get(
                         "NYXAL_ENABLE_WORKSPACE_WRITE", ""
                     ).strip().lower() in {"1", "true", "yes", "on"}
+                    autonomia_codigo = os.environ.get(
+                        "NYXAL_ENABLE_AUTONOMOUS_CODING", ""
+                    ).strip().lower() in {"1", "true", "yes", "on"}
                     registrar_capacidades_operacionais(
                         self.gerenciador_capacidades,
                         incluir_dados_privados=privadas,
                         incluir_acoes=mutaveis,
                         incluir_edicao_workspace=mutaveis and edicao_workspace,
+                        incluir_autonomia_codigo=autonomia_codigo,
                     )
                     self._ferramentas_operacionais_registradas = True
                 return self.gerenciador_capacidades
@@ -332,7 +339,12 @@ class DialogoQwenNixal:
             "NYXAL_ENABLE_MUTABLE_TOOLS", ""
         ).strip().lower() in {"1", "true", "yes", "on"}
         if mutaveis_ativas:
-            nomes_permitidos.update(self.FERRAMENTAS_MUTAVEIS)
+            nomes_permitidos.update(self.FERRAMENTAS_MUTAVEIS - {"iniciar_autonomia_codigo"})
+        autonomia_codigo_ativa = os.environ.get(
+            "NYXAL_ENABLE_AUTONOMOUS_CODING", ""
+        ).strip().lower() in {"1", "true", "yes", "on"}
+        if autonomia_codigo_ativa:
+            nomes_permitidos.add("iniciar_autonomia_codigo")
         edicao_workspace_ativa = os.environ.get(
             "NYXAL_ENABLE_WORKSPACE_WRITE", ""
         ).strip().lower() in {"1", "true", "yes", "on"}
@@ -380,8 +392,8 @@ class DialogoQwenNixal:
             "resuma ", "resumir ", "explique ", "analise ", "analise o ",
             "traduza ", "corrija ", "revise ", "classifique ",
         )
-        if nome == "preparar_edicao_workspace":
-            # "Corrija <arquivo>" é um comando explícito de edição, não uma consulta.
+        if nome in {"preparar_edicao_workspace", "iniciar_autonomia_codigo"}:
+            # Para estas duas ferramentas, verbos no imperativo são comandos de ação.
             informativos = tuple(prefixo for prefixo in informativos if prefixo != "corrija ")
         if original.startswith(informativos):
             return False
@@ -395,6 +407,7 @@ class DialogoQwenNixal:
             "criar_lembrete": r"(?:lembre|lembra|avise|avisa|crie|criar|agende|agendar|programe|programar)",
             "abrir_aplicativo": r"(?:abra|abre|inicie|iniciar|abrir)",
             "preparar_edicao_workspace": r"(?:edite|edita|modifique|modifica|altere|altera|corrija|corrige|conserte|conserta|reescreva|reescreve|atualize|atualiza|crie|criar)",
+            "iniciar_autonomia_codigo": r"(?:inicie|iniciar|execute|executar|rode|rodar|desenvolva|desenvolver|implemente|implementar|corrija|corrigir|repare|reparar|conserte|consertar|codifique|codificar|evolua|evoluir|faca|faça)",
         }.get(nome)
         if comandos_negaveis:
             if re.search(r"\b(?:nao|não|nunca)\s+(?:me\s+)?" + comandos_negaveis + r"\b", normalizado):
@@ -435,6 +448,13 @@ class DialogoQwenNixal:
                 r"^(?:prepare|preparar)\s+(?:um\s+)?(?:diff|proposta)\s+(?:para|de|do|da)\s+\S",
                 r"^(?:prepare|preparar)\s+uma\s+proposta\s+para\s+\S",
                 r"^(?:mostre|mostra|gere|gerar)\s+(?:um\s+)?diff\s+(?:para|de|do|da)\s+\S",
+            ),
+            "iniciar_autonomia_codigo": (
+                r"^(?:inicie|iniciar|execute|executar|rode|rodar)\s+(?:um\s+)?(?:ciclo\s+de\s+)?(?:autodesenvolvimento|autocodificacao|autocodificação|autorreparo|auto-reparo)\b",
+                r"^(?:desenvolva|desenvolver|implemente|implementar|corrija|corrigir|repare|reparar|conserte|consertar|codifique|codificar|evolua|evoluir)\s+(?:a\s+)?(?:nyxal|nixal)\b",
+                r"^(?:faca|faça)\s+(?:a\s+)?(?:nyxal|nixal)\s+(?:se\s+)?(?:autodesenvolver|codificar|reparar|corrigir|evoluir)\b",
+                r"^(?:leia tudo\s+e\s+)?(?:ja\s+)?(?:faca|faça)\s+(?:a\s+)?(?:nyxal|nixal)\b.*\b(?:autonoma|autônoma|autonomo|autônomo|codar|codificar|autocodificar|autorreparo|auto-reparo|auto reparo|evoluir|evolucao|evolução)\b",
+                r"^(?:quero\s+que\s+(?:voce\s+)?)(?:inicie|execute|rode)\s+(?:um\s+)?(?:ciclo\s+de\s+)?(?:autodesenvolvimento|autocodificacao|autorreparo)\b",
             ),
         }
         return any(re.search(padrao, comando) for padrao in padroes.get(nome, ()))
@@ -515,10 +535,73 @@ class DialogoQwenNixal:
             "resultado": texto_resultado[:self.MAX_TOOL_RESULT_CHARS],
         }
 
+    def _despachar_autonomia_codigo_explicita(
+        self, gerenciador: Any | None, texto_usuario: str,
+    ) -> tuple[Any, list[dict[str, Any]]]:
+        """Despacha autocodificação por intenção explícita do turno atual.
+
+        Não interpreta JSON/tool-call escrito pelo modelo em texto livre. A chamada
+        sintética é criada somente a partir do pedido atual do usuário, validado
+        pelo detector de autorização e pela allowlist/política de capacidade.
+        """
+        nome = "iniciar_autonomia_codigo"
+        call_id = "nyxal-autonomia-explicita"
+
+        def bloqueio(motivo: str) -> tuple[Any, list[dict[str, Any]]]:
+            item = {
+                "tool_call_id": call_id,
+                "name": nome,
+                "ok": False,
+                "resultado": json.dumps({"sucesso": False, "estado": "execucao_bloqueada", "motivo": motivo}, ensure_ascii=False),
+            }
+            return {"message": {"content": "Não executei o ciclo de autocodificação. " + motivo}}, [item]
+
+        if not self._pedido_explicitamente_autorizou(nome, texto_usuario):
+            return bloqueio("A mensagem atual não contém um comando explícito autorizado.")
+        if gerenciador is None:
+            return bloqueio("O gerenciador de ferramentas está indisponível ou o function calling está desativado.")
+
+        try:
+            ferramentas = {
+                item["function"]["name"]
+                for item in self._especificacoes_ferramentas(gerenciador)
+            }
+        except (KeyError, TypeError, AttributeError):
+            ferramentas = set()
+        if nome not in ferramentas or nome not in getattr(gerenciador, "capacidades", {}):
+            return bloqueio("A ferramenta não está registrada ou o opt-in NYXAL_ENABLE_AUTONOMOUS_CODING não está ativo neste processo.")
+
+        chamada = {
+            "id": call_id,
+            "function": {
+                "name": nome,
+                "arguments": {"objetivo": texto_usuario.strip()[:2000]},
+            },
+        }
+        resultado = self._executar_chamada_ferramenta(
+            gerenciador, chamada, texto_usuario,
+        )
+        estado = "foi executada" if resultado.get("ok") else "foi chamada, mas não concluiu"
+        conteudo = (
+            f"A ferramenta {nome} {estado}. Resultado técnico observado:\n"
+            + str(resultado.get("resultado", "{}"))
+        )
+        return {"message": {"content": conteudo}}, [resultado]
+
     def _chat_com_ferramentas(
         self, mensagens: list[dict[str, Any]], texto_usuario: str,
     ) -> tuple[Any, list[dict[str, Any]]]:
+        # Esta ferramenta tem um comando explícito próprio. Não depende da capacidade
+        # do modelo de emitir tool_calls nativos: alguns modelos devolvem JSON em
+        # message.content, que é texto e jamais deve ser executado como código.
+        pediu_autonomia = self._pedido_explicitamente_autorizou(
+            "iniciar_autonomia_codigo", texto_usuario,
+        )
         gerenciador = self._gerenciador_ferramentas()
+        if pediu_autonomia:
+            return self._despachar_autonomia_codigo_explicita(
+                gerenciador, texto_usuario,
+            )
         if gerenciador is None:
             return self.cliente.chat(model=self.modelo, messages=mensagens, options={"temperature": 0.4}), []
         ferramentas = self._especificacoes_ferramentas(gerenciador)
