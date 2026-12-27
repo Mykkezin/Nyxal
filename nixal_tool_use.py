@@ -7,6 +7,8 @@ pelo diálogo local e pelo servidor MCP.
 """
 from __future__ import annotations
 
+from nixal_midia_pc import controlar_pc, estado_spotify_atual, tocar_musica
+
 import difflib
 import hashlib
 import ipaddress
@@ -879,6 +881,11 @@ def abrir_aplicativo(aplicativo: str) -> dict[str, Any]:
         "arquivos": [["xdg-open", str(HOME)]],
         "terminal": [["x-terminal-emulator"], ["gnome-terminal"], ["konsole"], ["kgx"], ["xterm"]],
         "calculadora": [["gnome-calculator"], ["kcalc"], ["qalculate-gtk"], ["mate-calc"]],
+        "spotify": [["flatpak", "run", "com.spotify.Client"], ["spotify"]],
+        "steam": [["steam"], ["flatpak", "run", "com.valvesoftware.Steam"]],
+        "editor": [["xed"], ["mousepad"], ["code"]],
+        "configuracoes": [["xfce4-settings-manager"]],
+        "monitor": [["xfce4-taskmanager"]],
     }
     if aplicativo not in mapa:
         return {"sucesso": False, "estado": "aplicativo_nao_permitido", "permitidos": sorted(mapa)}
@@ -1627,7 +1634,7 @@ def registrar_capacidades_operacionais(
             abrir_aplicativo,
             {
                 "aplicativo": {"tipo": "string", "obrigatorio": True, "descricao": "Nome permitido",
-                    "enum": ["navegador", "arquivos", "terminal", "calculadora"]},
+                    "enum": ["navegador", "arquivos", "terminal", "calculadora", "spotify", "steam", "editor", "configuracoes", "monitor"]},
             },
             "controle_local",
             ["abrir aplicativo", "iniciar aplicativo", "abrir navegador", "abrir terminal"],
@@ -1635,6 +1642,33 @@ def registrar_capacidades_operacionais(
         )
 
 
+        adicionar(
+            "tocar_musica",
+            "Toca música ou artista no Spotify local e controla reprodução (tocar, pausar, retomar, proxima, anterior).",
+            "Colocar música no Spotify ou controlar reprodução.",
+            ["Coloque Charlie Brown Jr no Spotify", "Pause a música"],
+            tocar_musica,
+            {
+                "busca": {"tipo": "string", "obrigatorio": False, "descricao": "Música ou artista", "max_length": 120},
+                "acao": {"tipo": "string", "obrigatorio": False, "descricao": "Ação", "enum": ["tocar", "pausar", "retomar", "proxima", "anterior", "status"]},
+            },
+            "midia",
+            ["tocar", "colocar", "coloca", "toca", "música", "musica", "spotify", "pausar", "pause", "próxima", "proxima", "anterior", "volume", "som"],
+            "leitura_padrao",
+        )
+        adicionar(
+            "controlar_pc",
+            "Ajusta volume do PC ou controla mídia.",
+            "Ajustar volume ou mídia.",
+            ["Aumente o volume", "Diminua o volume"],
+            controlar_pc,
+            {
+                "acao": {"tipo": "string", "obrigatorio": True, "descricao": "Ação", "enum": ["aumentar_volume", "diminuir_volume", "mutar_volume", "pausar_midia", "proxima_faixa", "faixa_anterior"]},
+            },
+            "controle_local",
+            ["aumentar", "aumenta", "diminuir", "diminui", "abaixar", "abaixa", "mutar", "mudo", "volume", "som", "pc"],
+            "leitura_padrao",
+        )
     if incluir_edicao_workspace:
         # A ferramenta de proposta nunca grava no destino; a aplicação é outra chamada
         # e exige uma confirmação de usuário, com identificador vinculado ao hash do alvo.

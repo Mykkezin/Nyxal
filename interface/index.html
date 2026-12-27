@@ -3585,6 +3585,7 @@ html.nyxal-voice-only #nyxalVoiceSurface .nyxal-voice-sidepanel {
           const speechText = data?.fala || reply;
 
           showSubtitles(reply);
+          if (typeof atualizarPainelMusicaSpotify === 'function') { atualizarPainelMusicaSpotify(); }
           if (data?.modelo || data?.provedor) {
             setAiStatusText(`RESPONDIDO POR ${data.modelo || data.provedor}`, 'text-emerald-400');
           }
@@ -5053,7 +5054,46 @@ html.nyxal-voice-only #nyxalVoiceSurface .nyxal-voice-sidepanel {
       }
     }
 
-    function togglePlayMusic() {
+    async function atualizarPainelMusicaSpotify() {
+      try {
+        const base = (window.NYXAL_API_BASE || 'http://127.0.0.1:8010').replace(/\/$/, '');
+        const r = await fetch(base + '/api/musica/status');
+        if (!r.ok) return;
+        const info = await r.json();
+        const title = document.getElementById('musicTrackTitle');
+        const artist = document.getElementById('musicArtist');
+        const status = document.getElementById('spotifyStatus');
+        if (title && info.titulo) title.textContent = info.titulo;
+        if (artist && info.artista) artist.textContent = info.artista;
+        if (status && info.estado) status.textContent = info.estado;
+      } catch (_) {}
+    }
+    setInterval(atualizarPainelMusicaSpotify, 5000);
+
+    async function togglePlayMusic() {
+      try {
+        const base = (window.NYXAL_API_BASE || 'http://127.0.0.1:8010').replace(/\/$/, '');
+        const statusEl = document.getElementById('spotifyStatus');
+        const acao = (statusEl && statusEl.textContent === 'TOCANDO') ? 'pausar' : 'retomar';
+        const r = await fetch(base + '/api/musica/acao', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ acao })
+        });
+        if (r.ok) {
+          const info = await r.json();
+          const title = document.getElementById('musicTrackTitle');
+          const artist = document.getElementById('musicArtist');
+          if (title && info.titulo) title.textContent = info.titulo;
+          if (artist && info.artista) artist.textContent = info.artista;
+          if (statusEl && info.estado) statusEl.textContent = info.estado;
+          return;
+        }
+      } catch (_) {}
+      return togglePlayMusicLegacy();
+    }
+
+    function togglePlayMusicLegacy() {
       playHudSound('click');
       const title = document.getElementById('musicTrackTitle');
       const artist = document.getElementById('musicArtist');
