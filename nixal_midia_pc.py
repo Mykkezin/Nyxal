@@ -64,44 +64,114 @@ PROGRAMAS_PC: dict[str, dict[str, Any]] = {
     },
 }
 
+def _resolver_app_sistema(nome: str) -> dict[str, Any] | None:
+    chave = str(nome or "").strip().lower()
+    if not chave or len(chave) > 50 or not re.match(r"^[a-z0-9áéíóúâêôãõç _.-]+$", chave):
+        return None
+    dirs_desktop = [
+        Path("/usr/share/applications"),
+        Path("/usr/local/share/applications"),
+        Path("/var/lib/flatpak/exports/share/applications"),
+        HOME / ".local/share/applications",
+        HOME / ".local/share/flatpak/exports/share/applications",
+    ]
+    for pasta in dirs_desktop:
+        if not pasta.is_dir():
+            continue
+        for arq in pasta.glob("*.desktop"):
+            stem = arq.stem.lower()
+            try:
+                conteudo = arq.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            m_nome = re.search(r"^Name(?:\[pt_BR\])?=(.+)$", conteudo, flags=re.MULTILINE)
+            nome_visivel = m_nome.group(1).strip().lower() if m_nome else stem
+            if chave == stem or chave == nome_visivel or chave in nome_visivel.split() or stem.endswith("." + chave):
+                m_exec = re.search(r"^Exec=(.+)$", conteudo, flags=re.MULTILINE)
+                binario = ""
+                if m_exec:
+                    partes = m_exec.group(1).strip().split()
+                    if partes:
+                        binario = os.path.basename(partes[0]).strip('"')
+                flatpak_id = stem if "." in stem and not stem.startswith("org.xfce") else None
+                return {
+                    "desktop_id": arq.name,
+                    "binario": binario,
+                    "flatpak_id": flatpak_id,
+                    "nome_real": m_nome.group(1).strip() if m_nome else arq.stem,
+                }
+    if shutil.which(chave):
+        return {"desktop_id": None, "binario": chave, "flatpak_id": None, "nome_real": chave}
+    return None
+
 def abrir_programa_pc(nome: str) -> dict[str, Any]:
     chave = str(nome or "").strip().lower()
     info = PROGRAMAS_PC.get(chave)
-    if not info:
-        return {"sucesso": False, "estado": "programa_nao_mapeado", "programa": chave}
-    for cmd in info.get("abrir", []):
-        exe = shutil.which(cmd[0])
-        if not exe:
-            continue
-        try:
+    if info:
+        for cmd in info.get("abrir", []):
+            exe = shutil.which(cmd[0])
+            if not exe:
+                continue
+            try:
+                subprocess.Popen(
+                    [exe, *cmd[1:]],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    start_new_session=True, close_fds=True,
+                )
+                return {"sucesso": True, "estado": "aberto", "programa": chave}
+            except OSError:
+                continue
+    dinamico = _resolver_app_sistema(chave)
+    if dinamico:
+        gtk_launch = shutil.which("gtk-launch")
+        if dinamico.get("desktop_id") and gtk_launch:
             subprocess.Popen(
-                [exe, *cmd[1:]],
+                [gtk_launch, dinamico["desktop_id"]],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 start_new_session=True, close_fds=True,
             )
-            return {"sucesso": True, "estado": "aberto", "programa": chave}
-        except OSError:
-            continue
-    return {"sucesso": False, "estado": "executavel_nao_encontrado", "programa": chave}
+            return {"sucesso": True, "estado": "aberto", "programa": dinamico["nome_real"]}
+        if dinamico.get("binario") and shutil.which(dinamico["binario"]):
+            subprocess.Popen(
+                [shutil.which(dinamico["binario"])],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                start_new_session=True, close_fds=True,
+            )
+            return {"sucesso": True, "estado": "aberto", "programa": dinamico["nome_real"]}
+    return {"sucesso": False, "estado": "programa_nao_encontrado", "programa": chave}
 
 def fechar_programa_pc(nome: str) -> dict[str, Any]:
     chave = str(nome or "").strip().lower()
     info = PROGRAMAS_PC.get(chave)
-    if not info:
-        return {"sucesso": False, "estado": "programa_nao_mapeado", "programa": chave}
     fechou = False
-    fp_id = info.get("fechar_flatpak")
     fp_bin = shutil.which("flatpak")
-    if fp_id and fp_bin:
-        r = subprocess.run([fp_bin, "kill", fp_id], capture_output=True, text=True, timeout=4, check=False)
-        if r.returncode == 0:
-            fechou = True
     pkill_bin = shutil.which("pkill")
-    if pkill_bin:
-        for proc in info.get("fechar_proc", []):
-            r = subprocess.run([pkill_bin, "-f", proc], capture_output=True, text=True, timeout=4, check=False)
+    if info:
+        fp_id = info.get("fechar_flatpak")
+        if fp_id and fp_bin:
+            r = subprocess.run([fp_bin, "kill", fp_id], capture_output=True, text=True, timeout=4, check=False)
             if r.returncode == 0:
                 fechou = True
+        if pkill_bin:
+            for proc in info.get("fechar_proc", []):
+                r = subprocess.run([pkill_bin, "-f", proc], capture_output=True, text=True, timeout=4, check=False)
+                if r.returncode == 0:
+                    fechou = True
+        return {"sucesso": True, "estado": "fechado" if fechou else "ja_estava_fechado", "programa": chave}
+    dinamico = _resolver_app_sistema(chave)
+    if dinamico:
+        if dinamico.get("flatpak_id") and fp_bin:
+            r = subprocess.run([fp_bin, "kill", dinamico["flatpak_id"]], capture_output=True, text=True, timeout=4, check=False)
+            if r.returncode == 0:
+                fechou = True
+        if dinamico.get("binario") and pkill_bin:
+            r = subprocess.run([pkill_bin, "-f", dinamico["binario"]], capture_output=True, text=True, timeout=4, check=False)
+            if r.returncode == 0:
+                fechou = True
+        return {"sucesso": True, "estado": "fechado" if fechou else "ja_estava_fechado", "programa": dinamico["nome_real"]}
+    if pkill_bin and re.match(r"^[a-z0-9_.-]+$", chave):
+        r = subprocess.run([pkill_bin, "-f", chave], capture_output=True, text=True, timeout=4, check=False)
+        fechou = r.returncode == 0
     return {"sucesso": True, "estado": "fechado" if fechou else "ja_estava_fechado", "programa": chave}
 
 def _buscar_track_uri_spotify(busca: str) -> str | None:
@@ -253,7 +323,7 @@ def processar_comando_pc_ou_midia(texto_usuario: str) -> tuple[dict[str, Any], l
 
     # 1. Fechar programas
     m_fechar = re.search(
-        r"\b(?:fecha|feche|fechar|encerra|encerre|encerrar|mata|matar)\s+(?:o\s+|a\s+|as\s+|os\s+)?(spotify|steam|navegador|firefox|discord|arquivos|downloads|terminal|calculadora|editor|configura[cç][oõ]es|monitor)\b",
+        r"\b(?:fecha|feche|fechar|encerra|encerre|encerrar|mata|matar)\s+(?:o\s+|a\s+|as\s+|os\s+|aplicativo\s+|programa\s+)?([a-z0-9áéíóúâêôãõç _.-]{2,40})[?.!]*$",
         low,
     )
     if m_fechar:
@@ -265,7 +335,7 @@ def processar_comando_pc_ou_midia(texto_usuario: str) -> tuple[dict[str, Any], l
 
     # 2. Abrir programas
     m_abrir = re.search(
-        r"\b(?:abre|abra|abrir|inicia|inicie|iniciar|executa|execute)\s+(?:o\s+|a\s+|as\s+|os\s+|pasta\s+)?(spotify|steam|navegador|firefox|discord|arquivos|downloads|terminal|calculadora|editor|configura[cç][oõ]es|monitor|youtube)\b",
+        r"\b(?:abre|abra|abrir|inicia|inicie|iniciar|executa|execute)\s+(?:o\s+|a\s+|as\s+|os\s+|pasta\s+|aplicativo\s+|programa\s+)?([a-z0-9áéíóúâêôãõç _.-]{2,40})[?.!]*$",
         low,
     )
     if m_abrir:
