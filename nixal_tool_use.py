@@ -1654,7 +1654,7 @@ def registrar_capacidades_operacionais(
             },
             "midia",
             ["tocar", "colocar", "coloca", "toca", "música", "musica", "spotify", "pausar", "pause", "próxima", "proxima", "anterior", "volume", "som"],
-            "leitura_padrao",
+            "somente_leitura",
         )
         adicionar(
             "controlar_pc",
@@ -1667,7 +1667,7 @@ def registrar_capacidades_operacionais(
             },
             "controle_local",
             ["aumentar", "aumenta", "diminuir", "diminui", "abaixar", "abaixa", "mutar", "mudo", "volume", "som", "pc"],
-            "leitura_padrao",
+            "somente_leitura",
         )
     if incluir_edicao_workspace:
         # A ferramenta de proposta nunca grava no destino; a aplicação é outra chamada
