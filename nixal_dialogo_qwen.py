@@ -623,54 +623,8 @@ class DialogoQwenNixal:
         return extraidas
 
     def _despachar_midia_ou_pc_direto(self, texto_usuario: str) -> tuple[Any, list[dict[str, Any]]] | None:
-        import re
-        from nixal_midia_pc import controlar_pc, tocar_musica
-        from nixal_tool_use import abrir_aplicativo
-        t = (texto_usuario or "").strip()
-        low = t.lower()
-
-        # 1. Controles de mídia
-        if re.search(r"\b(pausar|pause|para a m[uú]sica|pausa a m[uú]sica)\b", low):
-            r = tocar_musica(acao="pausar")
-            return {"message": {"content": "Pronto, pausei a reprodução no Spotify."}}, [{"name": "tocar_musica", "ok": r.get("sucesso", True), "resultado": r}]
-        if re.search(r"\b(retomar|continuar m[uú]sica|continua a m[uú]sica|despausar)\b", low):
-            r = tocar_musica(acao="retomar")
-            return {"message": {"content": "Retomei a reprodução no Spotify."}}, [{"name": "tocar_musica", "ok": r.get("sucesso", True), "resultado": r}]
-        if re.search(r"\b(pr[oó]xima m[uú]sica|pular m[uú]sica|pr[oó]xima faixa)\b", low):
-            r = tocar_musica(acao="proxima")
-            return {"message": {"content": "Pulei para a próxima faixa no Spotify."}}, [{"name": "tocar_musica", "ok": r.get("sucesso", True), "resultado": r}]
-        if re.search(r"\b(m[uú]sica anterior|voltar m[uú]sica|faixa anterior)\b", low):
-            r = tocar_musica(acao="anterior")
-            return {"message": {"content": "Voltei para a faixa anterior no Spotify."}}, [{"name": "tocar_musica", "ok": r.get("sucesso", True), "resultado": r}]
-
-        # 2. Tocar música específica no Spotify
-        m_mus = re.search(r"(?:coloca|coloque|toca|toque|ouvir|escutar|bota|bote)\s+(.+?)(?:\s+no\s+spotify|\s+na\s+aba\s+m[uú]sica)?$", t, re.IGNORECASE)
-        if m_mus and ("spotify" in low or "música" in low or "musica" in low or re.search(r"^(?:coloca|coloque|toca|toque|bota|bote)\b", low)):
-            busca = m_mus.group(1).strip(" .!?\"'")
-            if busca and busca.lower() not in {"o spotify", "spotify", "música", "musica", "a música", "a musica"}:
-                r = tocar_musica(busca=busca, acao="tocar")
-                return {"message": {"content": f"Abrindo e tocando {busca} no Spotify."}}, [{"name": "tocar_musica", "ok": r.get("sucesso", True), "resultado": r}]
-
-        # 3. Controle de volume do PC
-        if re.search(r"\b(aumenta|aumentar|sobe|subir)\b.*\b(volume|som)\b", low):
-            r = controlar_pc("aumentar_volume")
-            return {"message": {"content": "Aumentei o volume do computador."}}, [{"name": "controlar_pc", "ok": r.get("sucesso", True), "resultado": r}]
-        if re.search(r"\b(diminui|diminuir|abaixa|abaixar|baixa|baixar)\b.*\b(volume|som)\b", low):
-            r = controlar_pc("diminuir_volume")
-            return {"message": {"content": "Diminuí o volume do computador."}}, [{"name": "controlar_pc", "ok": r.get("sucesso", True), "resultado": r}]
-        if re.search(r"\b(muta|mutar|mudo|silenciar)\b", low):
-            r = controlar_pc("mutar_volume")
-            return {"message": {"content": "Alternei o modo mudo do computador."}}, [{"name": "controlar_pc", "ok": r.get("sucesso", True), "resultado": r}]
-
-        # 4. Abrir aplicativos do PC
-        m_app = re.search(r"\b(?:abre|abra|abrir|inicia|iniciar)\s+(?:o\s+|a\s+)?(spotify|steam|navegador|firefox|arquivos|terminal|calculadora|editor|configura[cç][oõ]es|monitor)\b", low)
-        if m_app:
-            mapa_nome = {"firefox": "navegador", "configurações": "configuracoes", "configuracoes": "configuracoes"}
-            app = mapa_nome.get(m_app.group(1), m_app.group(1))
-            r = abrir_aplicativo(app)
-            return {"message": {"content": f"Abrindo {app} no seu computador."}}, [{"name": "abrir_aplicativo", "ok": r.get("sucesso", True), "resultado": r}]
-
-        return None
+        from nixal_midia_pc import processar_comando_pc_ou_midia
+        return processar_comando_pc_ou_midia(texto_usuario)
 
     def _chat_com_ferramentas(
         self, mensagens: list[dict[str, Any]], texto_usuario: str,
