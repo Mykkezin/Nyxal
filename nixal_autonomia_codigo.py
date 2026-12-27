@@ -728,6 +728,41 @@ class AutonomiaCodigoNixal:
         }
 
     # ------------------------------- Agent cycle --------------------------------
+    @classmethod
+    def _extrair_tool_calls_texto(cls, conteudo: Any) -> list[dict[str, Any]]:
+        if not isinstance(conteudo, str) or "{" not in conteudo:
+            return []
+        permitidas = {
+            "listar_arquivos",
+            "buscar_texto",
+            "ler_arquivo",
+            "ler_trecho",
+            "escrever_arquivo_candidato",
+            "status_candidato",
+        }
+        decoder = json.JSONDecoder()
+        extraidas: list[dict[str, Any]] = []
+        idx = 0
+        while idx < len(conteudo):
+            inicio = conteudo.find("{", idx)
+            if inicio == -1:
+                break
+            try:
+                obj, fim = decoder.raw_decode(conteudo, inicio)
+            except json.JSONDecodeError:
+                idx = inicio + 1
+                continue
+            idx = fim
+            if isinstance(obj, dict):
+                nome = obj.get("name")
+                args = obj.get("arguments")
+                if nome in permitidas and isinstance(args, dict):
+                    extraidas.append({
+                        "type": "function",
+                        "function": {"name": nome, "arguments": args},
+                    })
+        return extraidas
+
     @staticmethod
     def _mensagem_tool_call(item: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
         function = item.get("function") if isinstance(item, dict) else None
@@ -785,6 +820,11 @@ class AutonomiaCodigoNixal:
             if not isinstance(message, dict):
                 raise ErroAutonomiaCodigo("Resposta do modelo local inválida.")
             chamadas = message.get("tool_calls", [])
+            if not isinstance(chamadas, list) or not chamadas:
+                chamadas = self._extrair_tool_calls_texto(message.get("content", ""))
+                if chamadas:
+                    message = dict(message)
+                    message["tool_calls"] = chamadas
             mensagens.append(message)
             if not isinstance(chamadas, list) or not chamadas:
                 conteudo = message.get("content", "")
