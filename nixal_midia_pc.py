@@ -1,10 +1,110 @@
 #!/usr/bin/env python3
 from __future__ import annotations
-import html as html_lib, re, shutil, subprocess, threading, time, urllib.parse, urllib.request
+import html as html_lib, os, re, shutil, subprocess, threading, time, urllib.parse, urllib.request
+from pathlib import Path
 from typing import Any
 
+HOME = Path.home()
+
+PROGRAMAS_PC: dict[str, dict[str, Any]] = {
+    "spotify": {
+        "abrir": [["flatpak", "run", "com.spotify.Client"], ["spotify"]],
+        "fechar_flatpak": "com.spotify.Client",
+        "fechar_proc": ["spotify"],
+    },
+    "steam": {
+        "abrir": [["steam"], ["flatpak", "run", "com.valvesoftware.Steam"]],
+        "fechar_flatpak": "com.valvesoftware.Steam",
+        "fechar_proc": ["steam", "steamwebhelper"],
+    },
+    "navegador": {
+        "abrir": [["firefox"], ["chromium"], ["google-chrome"]],
+        "fechar_proc": ["firefox", "firefox-bin", "chromium", "chrome"],
+    },
+    "firefox": {
+        "abrir": [["firefox"]],
+        "fechar_proc": ["firefox", "firefox-bin"],
+    },
+    "discord": {
+        "abrir": [["flatpak", "run", "com.discordapp.Discord"], ["discord"]],
+        "fechar_flatpak": "com.discordapp.Discord",
+        "fechar_proc": ["Discord", "discord"],
+    },
+    "arquivos": {
+        "abrir": [["thunar", str(HOME)], ["xdg-open", str(HOME)]],
+        "fechar_proc": ["thunar", "nemo", "nautilus"],
+    },
+    "downloads": {
+        "abrir": [["thunar", str(HOME / "Downloads")], ["xdg-open", str(HOME / "Downloads")]],
+        "fechar_proc": ["thunar"],
+    },
+    "terminal": {
+        "abrir": [["xfce4-terminal"], ["x-terminal-emulator"], ["gnome-terminal"]],
+        "fechar_proc": ["xfce4-terminal"],
+    },
+    "calculadora": {
+        "abrir": [["gnome-calculator"], ["mate-calc"], ["galculator"], ["kcalc"]],
+        "fechar_proc": ["gnome-calculator", "mate-calc", "galculator", "kcalc"],
+    },
+    "editor": {
+        "abrir": [["xed"], ["mousepad"], ["code"]],
+        "fechar_proc": ["xed", "mousepad", "code"],
+    },
+    "configuracoes": {
+        "abrir": [["xfce4-settings-manager"], ["gnome-control-center"]],
+        "fechar_proc": ["xfce4-settings-manager"],
+    },
+    "monitor": {
+        "abrir": [["xfce4-taskmanager"], ["gnome-system-monitor"]],
+        "fechar_proc": ["xfce4-taskmanager", "gnome-system-monitor"],
+    },
+    "youtube": {
+        "abrir": [["firefox", "https://youtube.com"], ["xdg-open", "https://youtube.com"]],
+        "fechar_proc": [],
+    },
+}
+
+def abrir_programa_pc(nome: str) -> dict[str, Any]:
+    chave = str(nome or "").strip().lower()
+    info = PROGRAMAS_PC.get(chave)
+    if not info:
+        return {"sucesso": False, "estado": "programa_nao_mapeado", "programa": chave}
+    for cmd in info.get("abrir", []):
+        exe = shutil.which(cmd[0])
+        if not exe:
+            continue
+        try:
+            subprocess.Popen(
+                [exe, *cmd[1:]],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                start_new_session=True, close_fds=True,
+            )
+            return {"sucesso": True, "estado": "aberto", "programa": chave}
+        except OSError:
+            continue
+    return {"sucesso": False, "estado": "executavel_nao_encontrado", "programa": chave}
+
+def fechar_programa_pc(nome: str) -> dict[str, Any]:
+    chave = str(nome or "").strip().lower()
+    info = PROGRAMAS_PC.get(chave)
+    if not info:
+        return {"sucesso": False, "estado": "programa_nao_mapeado", "programa": chave}
+    fechou = False
+    fp_id = info.get("fechar_flatpak")
+    fp_bin = shutil.which("flatpak")
+    if fp_id and fp_bin:
+        r = subprocess.run([fp_bin, "kill", fp_id], capture_output=True, text=True, timeout=4, check=False)
+        if r.returncode == 0:
+            fechou = True
+    pkill_bin = shutil.which("pkill")
+    if pkill_bin:
+        for proc in info.get("fechar_proc", []):
+            r = subprocess.run([pkill_bin, "-f", proc], capture_output=True, text=True, timeout=4, check=False)
+            if r.returncode == 0:
+                fechou = True
+    return {"sucesso": True, "estado": "fechado" if fechou else "ja_estava_fechado", "programa": chave}
+
 def _buscar_track_uri_spotify(busca: str) -> str | None:
-    """Busca o link público https://spotify.com cujo título corresponda à busca."""
     q = urllib.parse.quote_plus(f'site:https://spotify.com "{busca}"')
     url = f"https://duckduckgo.com{q}"
     req = urllib.request.Request(
@@ -42,7 +142,6 @@ def _abrir_e_tocar_uri_spotify(uri: str, is_track: bool) -> None:
     flatpak = shutil.which("flatpak")
     spotify_bin = shutil.which("spotify")
 
-    # Se o Spotify já estiver aberto, playerctl open inicia a faixa exata direto via MPRIS
     if pctl and is_track:
         r = subprocess.run([pctl, "-p", "spotify", "open", uri], capture_output=True, text=True, timeout=3, check=False)
         if r.returncode == 0:
@@ -125,21 +224,95 @@ def tocar_musica(busca: str = "", acao: str = "tocar") -> dict[str, Any]:
 
     threading.Thread(target=_abrir_e_tocar_uri_spotify, args=(uri, is_track), daemon=True).start()
     return {"sucesso": True, "estado": "TOCANDO", "acao": "tocar", "busca": busca_limpa, "uri": uri, "titulo": busca_limpa or "Spotify", "artista": "Spotify (App Local)"}
-
-def controlar_pc(acao: str) -> dict[str, Any]:
+def controlar_pc(acao: str, valor: int | None = None) -> dict[str, Any]:
     acao = str(acao or "").strip().lower()[:40]
     pactl = shutil.which("pactl")
     pctl = shutil.which("playerctl")
-    cmds = {}
+    xdotool = shutil.which("xdotool")
+    cmds: dict[str, list[str]] = {}
     if pactl:
         cmds["aumentar_volume"] = [pactl, "set-sink-volume", "@DEFAULT_SINK@", "+10%"]
         cmds["diminuir_volume"] = [pactl, "set-sink-volume", "@DEFAULT_SINK@", "-10%"]
         cmds["mutar_volume"] = [pactl, "set-sink-mute", "@DEFAULT_SINK@", "toggle"]
+        if valor is not None and 0 <= int(valor) <= 100:
+            cmds["definir_volume"] = [pactl, "set-sink-volume", "@DEFAULT_SINK@", f"{int(valor)}%"]
     if pctl:
         cmds["pausar_midia"] = [pctl, "play-pause"]
         cmds["proxima_faixa"] = [pctl, "next"]
         cmds["faixa_anterior"] = [pctl, "previous"]
+    if xdotool:
+        cmds["minimizar_tudo"] = [xdotool, "key", "super+d"]
     if acao not in cmds:
         return {"sucesso": False, "estado": "acao_nao_suportada", "permitidas": sorted(cmds)}
     r = subprocess.run(cmds[acao], capture_output=True, text=True, timeout=4, check=False)
     return {"sucesso": r.returncode == 0, "estado": "acao_executada", "acao": acao}
+
+def processar_comando_pc_ou_midia(texto_usuario: str) -> tuple[dict[str, Any], list[dict[str, Any]]] | None:
+    t = str(texto_usuario or "").strip()
+    low = t.lower()
+
+    # 1. Fechar programas
+    m_fechar = re.search(
+        r"\b(?:fecha|feche|fechar|encerra|encerre|encerrar|mata|matar)\s+(?:o\s+|a\s+|as\s+|os\s+)?(spotify|steam|navegador|firefox|discord|arquivos|downloads|terminal|calculadora|editor|configura[cç][oõ]es|monitor)\b",
+        low,
+    )
+    if m_fechar:
+        mapa = {"configurações": "configuracoes"}
+        prog = mapa.get(m_fechar.group(1), m_fechar.group(1))
+        r = fechar_programa_pc(prog)
+        msg = f"Fechei {prog} no seu computador." if r.get("estado") == "fechado" else f"{prog.capitalize()} já estava fechado."
+        return {"message": {"content": msg}}, [{"name": "fechar_programa_pc", "ok": True, "resultado": r}]
+
+    # 2. Abrir programas
+    m_abrir = re.search(
+        r"\b(?:abre|abra|abrir|inicia|inicie|iniciar|executa|execute)\s+(?:o\s+|a\s+|as\s+|os\s+|pasta\s+)?(spotify|steam|navegador|firefox|discord|arquivos|downloads|terminal|calculadora|editor|configura[cç][oõ]es|monitor|youtube)\b",
+        low,
+    )
+    if m_abrir:
+        mapa = {"configurações": "configuracoes"}
+        prog = mapa.get(m_abrir.group(1), m_abrir.group(1))
+        r = abrir_programa_pc(prog)
+        return {"message": {"content": f"Abrindo {prog} no seu computador."}}, [{"name": "abrir_programa_pc", "ok": r.get("sucesso", True), "resultado": r}]
+
+    # 3. Controles de mídia
+    if re.search(r"\b(pausar|pause|para a m[uú]sica|pausa a m[uú]sica)\b", low):
+        r = tocar_musica(acao="pausar")
+        return {"message": {"content": "Pronto, pausei a reprodução no Spotify."}}, [{"name": "tocar_musica", "ok": r.get("sucesso", True), "resultado": r}]
+    if re.search(r"\b(retomar|continuar m[uú]sica|continua a m[uú]sica|despausar|toca a m[uú]sica)\b", low):
+        r = tocar_musica(acao="retomar")
+        return {"message": {"content": "Retomei a reprodução no Spotify."}}, [{"name": "tocar_musica", "ok": r.get("sucesso", True), "resultado": r}]
+    if re.search(r"\b(pr[oó]xima m[uú]sica|pular m[uú]sica|pr[oó]xima faixa|pula essa)\b", low):
+        r = tocar_musica(acao="proxima")
+        return {"message": {"content": "Pulei para a próxima faixa no Spotify."}}, [{"name": "tocar_musica", "ok": r.get("sucesso", True), "resultado": r}]
+    if re.search(r"\b(m[uú]sica anterior|voltar m[uú]sica|faixa anterior|volta a m[uú]sica)\b", low):
+        r = tocar_musica(acao="anterior")
+        return {"message": {"content": "Voltei para a faixa anterior no Spotify."}}, [{"name": "tocar_musica", "ok": r.get("sucesso", True), "resultado": r}]
+
+    # 4. Tocar música específica no Spotify
+    m_mus = re.search(r"(?:coloca|coloque|toca|toque|ouvir|escutar|bota|bote)\s+(.+?)(?:\s+no\s+spotify|\s+na\s+aba\s+m[uú]sica)?$", t, re.IGNORECASE)
+    if m_mus and ("spotify" in low or "música" in low or "musica" in low or re.search(r"^(?:coloca|coloque|toca|toque|bota|bote)\b", low)):
+        busca = m_mus.group(1).strip(" .!?\"'")
+        if busca and busca.lower() not in {"o spotify", "spotify", "música", "musica", "a música", "a musica", "volume", "o volume"}:
+            r = tocar_musica(busca=busca, acao="tocar")
+            return {"message": {"content": f"Abrindo e tocando {busca} no Spotify."}}, [{"name": "tocar_musica", "ok": r.get("sucesso", True), "resultado": r}]
+
+    # 5. Volume e área de trabalho
+    m_vol_pct = re.search(r"\b(?:volume|som)\b.*?(\d{1,3})\s*%?", low)
+    if m_vol_pct:
+        pct = max(0, min(100, int(m_vol_pct.group(1))))
+        r = controlar_pc("definir_volume", valor=pct)
+        return {"message": {"content": f"Ajustei o volume do computador para {pct}%."}}, [{"name": "controlar_pc", "ok": r.get("sucesso", True), "resultado": r}]
+    if re.search(r"\b(aumenta|aumentar|sobe|subir)\b.*\b(volume|som)\b", low):
+        r = controlar_pc("aumentar_volume")
+        return {"message": {"content": "Aumentei o volume do computador."}}, [{"name": "controlar_pc", "ok": r.get("sucesso", True), "resultado": r}]
+    if re.search(r"\b(diminui|diminuir|abaixa|abaixar|baixa|baixar)\b.*\b(volume|som)\b", low):
+        r = controlar_pc("diminuir_volume")
+        return {"message": {"content": "Diminuí o volume do computador."}}, [{"name": "controlar_pc", "ok": r.get("sucesso", True), "resultado": r}]
+    if re.search(r"\b(muta|mutar|mudo|silenciar)\b", low):
+        r = controlar_pc("mutar_volume")
+        return {"message": {"content": "Alternei o modo mudo do computador."}}, [{"name": "controlar_pc", "ok": r.get("sucesso", True), "resultado": r}]
+    if re.search(r"\b(minimiza|minimizar|mostrar [aá]rea de trabalho)\b", low):
+        r = controlar_pc("minimizar_tudo")
+        return {"message": {"content": "Minimizei as janelas para mostrar a área de trabalho."}}, [{"name": "controlar_pc", "ok": r.get("sucesso", True), "resultado": r}]
+
+    return None
