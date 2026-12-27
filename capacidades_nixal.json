@@ -18,7 +18,8 @@
       "horario",
       "sistema",
       "maquina"
-    ]
+    ],
+    "politica": "somente_leitura"
   },
   {
     "nome": "listar_arquivos",
@@ -40,7 +41,8 @@
       "projeto",
       "diretorio",
       "pasta"
-    ]
+    ],
+    "politica": "somente_leitura"
   },
   {
     "nome": "ler_estado_corpo",
@@ -68,7 +70,8 @@
       "processos",
       "computador",
       "computacional"
-    ]
+    ],
+    "politica": "somente_leitura"
   },
   {
     "nome": "ler_memoria_corporal",
@@ -93,7 +96,8 @@
       "eventos",
       "historico",
       "acontecimentos"
-    ]
+    ],
+    "politica": "somente_leitura"
   },
   {
     "nome": "ler_arquivo",
@@ -123,6 +127,209 @@
       "conteudo",
       "caminho",
       "diretorio"
-    ]
+    ],
+    "politica": "somente_leitura"
+  },
+  {
+    "nome": "pesquisar_web",
+    "descricao": "Busca resultados na web e retorna títulos/URLs; não executa páginas.",
+    "objetivo": "Encontrar fontes externas para uma pergunta.",
+    "exemplos": [
+      "Pesquise a documentação oficial do Ollama",
+      "Encontre fontes sobre METAR"
+    ],
+    "argumentos": {
+      "consulta": {
+        "tipo": "string",
+        "obrigatorio": true,
+        "descricao": "Consulta"
+      },
+      "limite": {
+        "tipo": "integer",
+        "obrigatorio": false,
+        "descricao": "Número de resultados",
+        "minimo": 1,
+        "maximo": 8
+      }
+    },
+    "dominios": [
+      "web"
+    ],
+    "evidencias_dominio": [
+      "pesquisar na web",
+      "buscar na internet",
+      "pesquisar online",
+      "fontes web"
+    ],
+    "politica": "somente_leitura"
+  },
+  {
+    "nome": "consultar_notam_aisweb",
+    "descricao": "Consulta NOTAM no AISWEB/DECEA por ICAO/FIR; briefing oficial continua obrigatório.",
+    "objetivo": "Consultar avisos aeronáuticos publicados para planejamento.",
+    "exemplos": [
+      "Consulte os NOTAMs de SBSP",
+      "NOTAM de SBGR e SBGL"
+    ],
+    "argumentos": {
+      "localidades": {
+        "tipo": "string",
+        "obrigatorio": true,
+        "descricao": "Um a dez códigos ICAO separados por vírgula",
+        "max_length": 49
+      },
+      "fir": {
+        "tipo": "string",
+        "obrigatorio": false,
+        "descricao": "Código FIR opcional",
+        "max_length": 4
+      },
+      "limite": {
+        "tipo": "integer",
+        "obrigatorio": false,
+        "descricao": "Limite de registros",
+        "minimo": 1,
+        "maximo": 50
+      }
+    },
+    "dominios": [
+      "aviacao"
+    ],
+    "evidencias_dominio": [
+      "notam",
+      "avisos aeronáuticos",
+      "briefing",
+      "AISWEB"
+    ],
+    "politica": "somente_leitura"
+  },
+  {
+    "nome": "consultar_cartas_aisweb",
+    "descricao": "Pesquisa metadados e links de cartas ostensivas do AISWEB/DECEA.",
+    "objetivo": "Localizar cartas IFR, VFR ou de rota e links oficiais.",
+    "exemplos": [
+      "Encontre a carta IAC de SBSP",
+      "Busque cartas WAC de um aeródromo"
+    ],
+    "argumentos": {
+      "icao": {
+        "tipo": "string",
+        "obrigatorio": false,
+        "descricao": "Até dez códigos ICAO separados por vírgula",
+        "max_length": 49
+      },
+      "especie": {
+        "tipo": "string",
+        "obrigatorio": true,
+        "descricao": "IFR, VFR ou ROTA",
+        "enum": [
+          "IFR",
+          "VFR",
+          "ROTA"
+        ]
+      },
+      "tipo": {
+        "tipo": "string",
+        "obrigatorio": true,
+        "descricao": "Tipo de carta compatível com a espécie",
+        "max_length": 12
+      },
+      "nome": {
+        "tipo": "string",
+        "obrigatorio": false,
+        "descricao": "Nome parcial da carta",
+        "max_length": 120
+      },
+      "dt": {
+        "tipo": "string",
+        "obrigatorio": false,
+        "descricao": "Data AAAA-MM-DD ou last_amdt",
+        "max_length": 10
+      },
+      "limite": {
+        "tipo": "integer",
+        "obrigatorio": false,
+        "descricao": "Limite de registros",
+        "minimo": 1,
+        "maximo": 50
+      }
+    },
+    "dominios": [
+      "aviacao"
+    ],
+    "evidencias_dominio": [
+      "cartas aeronáuticas",
+      "carta IFR",
+      "carta VFR",
+      "AISWEB"
+    ],
+    "politica": "somente_leitura"
+  },
+  {
+    "nome": "consultar_metar_taf",
+    "descricao": "Consulta METAR/TAF públicos por ICAO; apoio, não substitui briefing oficial.",
+    "objetivo": "Consultar observação e previsão meteorológica de aeródromo.",
+    "exemplos": [
+      "METAR e TAF de SBGR",
+      "Consulte o METAR SBSP"
+    ],
+    "argumentos": {
+      "icao": {
+        "tipo": "string",
+        "obrigatorio": true,
+        "descricao": "ICAO com quatro caracteres"
+      },
+      "produto": {
+        "tipo": "string",
+        "obrigatorio": false,
+        "descricao": "metar, taf ou ambos",
+        "enum": [
+          "metar",
+          "taf",
+          "ambos"
+        ]
+      }
+    },
+    "dominios": [
+      "aviacao"
+    ],
+    "evidencias_dominio": [
+      "metar",
+      "taf",
+      "meteorologia aeronáutica",
+      "aeroporto ICAO"
+    ],
+    "politica": "somente_leitura"
+  },
+  {
+    "nome": "executar_diagnostico",
+    "descricao": "Verifica git status ou lista unidades de serviço de usuário com falha; sem shell livre.",
+    "objetivo": "Diagnosticar o estado do Git ou serviços Nyxal com falha.",
+    "exemplos": [
+      "Verifique o git status",
+      "Liste os serviços de usuário que falharam"
+    ],
+    "argumentos": {
+      "tipo": {
+        "tipo": "string",
+        "obrigatorio": true,
+        "descricao": "Use git_status ou servicos_nyxal",
+        "enum": [
+          "git_status",
+          "servicos_nyxal"
+        ]
+      }
+    },
+    "dominios": [
+      "diagnostico_local"
+    ],
+    "evidencias_dominio": [
+      "diagnóstico de serviço",
+      "serviço falhou",
+      "serviços falhados",
+      "git status",
+      "unidades systemd"
+    ],
+    "politica": "somente_leitura"
   }
 ]
