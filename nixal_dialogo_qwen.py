@@ -665,7 +665,7 @@ class DialogoQwenNixal:
             if restantes <= 0:
                 atual.append({
                     "role": "system",
-                    "content": "Limite de chamadas de ferramentas atingido. Responda agora com os resultados já obtidos; não solicite outras ferramentas.",
+                    "content": "Limite de chamadas de ferramentas atingido. Responda agora estritamente em português do Brasil com os resultados já obtidos; não solicite outras ferramentas.",
                 })
                 try:
                     resposta = self.cliente.chat(
