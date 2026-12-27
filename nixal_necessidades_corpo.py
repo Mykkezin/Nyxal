@@ -69,6 +69,19 @@ def ler_ram() -> dict[str, Any]:
     }
 
 
+def ler_temperatura_gpu_amd() -> dict[str, Any] | None:
+    for temp_path in sorted(glob.glob("/sys/class/drm/card*/device/hwmon/hwmon*/temp1_input")):
+        try:
+            with open(temp_path, "r", encoding="utf-8") as arq:
+                temp_miligraus = int(arq.read().strip())
+                return {
+                    "temp_gpu_miligraus": temp_miligraus,
+                }
+        except (OSError, ValueError):
+            continue
+    return None
+
+
 def avaliar_necessidades_corpo(
     limite_disco_gb: float = 20.0,
     limite_vram_pct: float = 85.0,
@@ -77,6 +90,7 @@ def avaliar_necessidades_corpo(
     disco = ler_disco()
     ram = ler_ram()
     vram = ler_vram_amd()
+    temperatura_gpu = ler_temperatura_gpu_amd()
     necessidades: list[dict[str, str]] = []
 
     if disco["disco_livre_gb"] < limite_disco_gb:
@@ -111,7 +125,17 @@ def avaliar_necessidades_corpo(
             ),
         })
 
+    if temperatura_gpu and temperatura_gpu["temp_gpu_miligraus"] > 80000:
+        necessidades.append({
+            "tipo": "temperatura_gpu_alta",
+            "urgencia": "alta",
+            "pedido_sugerido": (
+                f"A temperatura da GPU está em {temperatura_gpu['temp_gpu_miligraus']} mili graus Celsius. "
+                "Recomendo verificar a GPU para evitar danos."
+            ),
+        })
+
     return {
-        "hardware": {"disco": disco, "ram": ram, "gpu_vram": vram},
+        "hardware": {"disco": disco, "ram": ram, "gpu_vram": vram, "gpu_temp": temperatura_gpu},
         "necessidades_ativas": necessidades,
     }
